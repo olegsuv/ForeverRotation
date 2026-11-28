@@ -1,3 +1,9 @@
+## 0.10.1
+
+- Fixed: Serpent Sting disappeared on ordinary mobs (murlocs...). The DoT learning read "no aura" in combat, where the game hides your auras on the target, and taught false immunities. It is gone, and what it learned is forgotten.
+- Read Leyline (Skyborne) is suggested before a potion when mana or health runs low.
+- Hunter: Intimidation on any mob hitting you (your target or your pet's), not only elites, with a living pet. Before Concussive Shot, and before Disengage in melee.
+
 ## 0.10.0
 
 - Serpent Sting: never on mechanicals and elementals, and not at all when the game hides what the target is (combat inside an instance, target picked in that combat) instead of spending a global cooldown on a poison that may not stick.

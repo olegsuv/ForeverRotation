@@ -12,8 +12,9 @@ local VOLLEY, BESTIAL_WRATH, INTIMIDATION = 1510, 19574, 19577
 local ASPECT_HAWK, ASPECT_MONKEY, ASPECT_CHEETAH, ASPECT_PACK, ASPECT_BEAST, ASPECT_WILD = 13165, 13163, 5118, 13159, 13161, 20043
 
 -- Serpent Sting is nature poison. Immunity is set per npc in the game, but these types almost
--- always have it: mechanicals (no poison) and elementals (many are nature-immune). Other
--- npcs that shrug it off are learned (ns.DotImmune). enUS / ruRU creature types.
+-- always have it: mechanicals (no poison) and elementals (many are nature-immune). It can't be
+-- learned per npc: in combat the game answers "no aura" for a sting that is up.
+-- enUS / ruRU creature types.
 local NO_STING = { ["Mechanical"] = true, ["Механизм"] = true, ["Elemental"] = true, ["Элементаль"] = true }
 
 local function stingWorthIt()
@@ -36,6 +37,12 @@ end
 local function hasPet()
     if ns.flag(ns.safe(UnitExists, "pet")) ~= true then return false end
     return ns.flag(ns.safe(UnitIsDeadOrGhost, "pet")) ~= true
+end
+
+-- a mob is on you: your target, or the pet's target, is attacking you
+local function mobOnMe()
+    if ns.TargetOnMe() == true then return true end
+    return ns.flag(ns.safe(UnitIsUnit, "pettargettarget", "player")) == true
 end
 
 local function petAlive()
@@ -129,6 +136,7 @@ local function rotation()
             function() return ns.Ready(RAPTOR_STRIKE) end, -- replaces the next swing, no global cooldown
             function() return ns.ReadyName("Strider Kick", true) end,
             function() if ns.known[lacerate] and lives and not ns.DebuffUp(lacerate) then return ns.ReadyName(lacerate, true) end end,
+            function() if not melee and hasPet() and mobOnMe() and ns.Lives(30, 4) then return ns.Ready(INTIMIDATION) end end,
             function() if not melee and onMe == true and petAlive() then return ns.Ready(DISENGAGE) end end,
             function() if lives then return ns.Ready(EXPLOSIVE_TRAP) end end,
             function() if lives then return ns.Ready(IMMOLATION_TRAP) end end,
@@ -147,6 +155,9 @@ local function rotation()
 
     return first(
         -- the mob runs at you (not the pet): slow it before it reaches you
+        -- a mob on you (yours or the pet's target, not on the tank): the pet's stun first, any
+        -- mob that won't die on its own in a moment; it acts on the pet's target
+        function() if hasPet() and mobOnMe() and ns.Lives(30, 4) then return ns.Ready(INTIMIDATION) end end,
         function() if onMe == true and zone == "shoot" then return ns.Ready(CONCUSSIVE_SHOT, true) end end,
         -- packs
         function() if enemies >= 3 then return ns.Ready(VOLLEY, true) end end,
@@ -157,8 +168,6 @@ local function rotation()
         -- cooldowns on elites and players
         -- long cooldowns: bosses and elites that take a while, not dungeon trash
         function() if ns.BigFight() and hasPet() then return ns.Ready(BESTIAL_WRATH) end end,
-        -- Intimidation: the pet's stun, to get a mob off you (not off the tank)
-        function() if tough and hasPet() and onMe == true then return ns.Ready(INTIMIDATION, true) end end,
         function() if ns.BigFight() then return ns.Ready(RAPID_FIRE) end end,
         -- dying mob: an instant Arcane Shot, not a 2 s cast
         function() if not lives then return ns.Ready(ARCANE_SHOT, true) end end,
@@ -241,12 +250,10 @@ function ns.InitClass()
     local mark = name(HUNTERS_MARK)
     if mark then ns.durations[mark] = 120 end
     local sting = name(SERPENT_STING)
-    if sting then ns.dotSpells[sting] = true end -- learned when it doesn't stick
-    local sting = name(SERPENT_STING)
     if sting then ns.durations[sting] = 15 end
     ns.zoneUseful = true
     ns.aoeRange = MULTI_SHOT -- enemies counted within shooting range
-    ns.traceSpells = { HUNTERS_MARK, SERPENT_STING, ARCANE_SHOT, MULTI_SHOT, AIMED_SHOT, RAPTOR_STRIKE }
+    ns.traceSpells = { HUNTERS_MARK, SERPENT_STING, ARCANE_SHOT, MULTI_SHOT, AIMED_SHOT, RAPTOR_STRIKE, 1259705 } -- + Read Leyline
     ns.idleSpell = AUTO_SHOT
     ns.rotation = rotation
 end

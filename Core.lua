@@ -147,7 +147,6 @@ function ns.Ready(spell, checkRange)
     if not id then return false end
     if not ns.Usable(id) then return false end
     if ns.OnCooldown(id) then return false end
-    if ns.dotSpells[C_Spell.GetSpellName(id) or ""] and ns.DotImmune(C_Spell.GetSpellName(id)) then return false end
     if checkRange and ns.InRange(id) == false then return false end
     return true, id
 end
@@ -739,31 +738,42 @@ ns.HEAL_POTIONS = { 13446, 3928, 1710, 929, 858, 118 }
 -- usesMana: the class runs on mana
 -- usesMana: the class drinks mana potions; probes: basic spells whose "no mana" answer stands
 -- in for the mana number when the game hides it
--- healing potion when low: before anything else. The mana potion waits until the rotation
--- has nothing left to cast (ns.ManaPotion, called from the update loop).
+-- Read Leyline (Skyborne racial): +50 % health and mana regeneration for 15 s, 2 s cast, 2 min
+-- cooldown. It costs nothing, so it goes before any potion.
+local READ_LEYLINE = 1259705
+
+-- mana under the threshold, or (hidden in combat) the probe spells say "no mana"
+local function manaShort()
+    if not ns.usesMana then return false end
+    local mana = ns.Percent("player", Enum.PowerType.Mana)
+    if mana then return mana < ns.db.potionMana end
+    for _, p in ipairs(ns.manaProbes or {}) do
+        if ns.NoResource(p) then return true end
+    end
+    return false
+end
+
+-- low health: Read Leyline, else a healing potion. Low mana: Read Leyline, before anything
+-- else. The mana potion waits until the rotation has nothing left to cast (ns.ManaPotion).
 function ns.PotionCheck(usesMana, probes)
     ns.usesMana, ns.manaProbes = usesMana, probes
     if not ns.db.potions then return nil end
     if not ns.flag(UnitAffectingCombat("player")) then return nil end
     local hp = ns.Percent("player")
     if hp and hp < ns.db.potionHealth then
+        local ok, id = ns.Ready(READ_LEYLINE); if ok then return id end
         local s = ns.ReadyItem(ns.HEAL_POTIONS); if s then return s end
+    end
+    if manaShort() and ns.Lives(30, 10) then
+        local ok, id = ns.Ready(READ_LEYLINE); if ok then return id end
     end
 end
 
--- mana potion: mana under the threshold (or the probe spells say "no mana" when it is
--- hidden), on a mob that will live, in combat
+-- mana potion: short on mana, on a mob that will live, in combat, Read Leyline not ready
 function ns.ManaPotion()
     if not ns.usesMana or not ns.db.potions then return nil end
     if not ns.flag(UnitAffectingCombat("player")) then return nil end
-    local mana = ns.Percent("player", Enum.PowerType.Mana)
-    local short = mana and mana < ns.db.potionMana
-    if mana == nil and ns.manaProbes then
-        for _, p in ipairs(ns.manaProbes) do
-            if ns.NoResource(p) then short = true; break end
-        end
-    end
-    if short and ns.Lives(30, 10) then -- not for a mob about to die
+    if manaShort() and ns.Lives(30, 10) then -- not for a mob about to die
         local s = ns.ReadyItem(ns.MANA_POTIONS); if s then return s end
     end
 end
@@ -888,52 +898,9 @@ function ns.RecentCasts(name, window)
     return n
 end
 
----------------------------------------------------------------------------
--- Immunities are set per npc in the game, not per creature type. The type rules (a sting on
--- a mechanical) are a first guess; on top, a DoT of yours that did not stick is learned:
--- right after the cast its aura is readable and missing. Twice on the same npc kind (a miss
--- or a resist happens once) and it is not suggested there again. Where the game hides the
--- target's auras or guid (combat inside instances) nothing is learned, nothing is guessed.
--- /frot immune lists them, /frot immune clear forgets them.
----------------------------------------------------------------------------
-ns.dotSpells = {} -- [spell name] = true: the class's DoTs worth checking (set in InitClass)
-
-local function checkStuck(name)
-    local guid = ns.GUID("target")
-    local npc = ns.NpcID(guid)
-    if not npc or not (C_UnitAuras and C_UnitAuras.GetAuraDataBySpellName) then return end
-    local who = ns.safe(UnitName, "target")
-    C_Timer.After(0.8, function()
-        if ns.GUID("target") ~= guid then return end
-        if ns.flag(ns.safe(UnitIsDeadOrGhost, "target")) == true then return end
-        local ok, aura = pcall(C_UnitAuras.GetAuraDataBySpellName, "target", name, "HARMFUL|PLAYER")
-        if not ok or isSecret(aura) then return end
-        local db = ns.db
-        db.noDot = db.noDot or {}
-        local key = npc .. ":" .. name
-        if aura ~= nil then db.noDot[key] = nil; return end -- it sticks here
-        local n = (db.noDot[key] or 0) + 1
-        db.noDot[key] = n
-        if n == 2 then
-            db.noDotNames = db.noDotNames or {}
-            db.noDotNames[key] = (type(who) == "string" and not isSecret(who)) and who or "?"
-            ns.Print(("%s doesn't stick on %s: not suggested there any more (/frot immune)"):format(name, db.noDotNames[key]))
-        end
-    end)
-end
-
--- this DoT was learned not to stick on the target's npc kind
-function ns.DotImmune(name)
-    local list = ns.db and ns.db.noDot
-    if not list or not name then return false end
-    local npc = ns.NpcID(ns.GUID("target"))
-    return npc ~= nil and (list[npc .. ":" .. name] or 0) >= 2
-end
-
 local function onCast(spellID)
     local name = ns.safe(C_Spell.GetSpellName, spellID)
     if not name or isSecret(name) then return end
-    if ns.dotSpells[name] then checkStuck(name) end
     local list = castLog[name] or {}
     castLog[name] = list
     list[#list + 1] = GetTime()
@@ -1171,6 +1138,8 @@ frame:SetScript("OnEvent", function(self, event, arg1, arg2, arg3)
         ns.cdb = ForeverRotationCharDB
         ns.cdb.buffExp = ns.cdb.buffExp or {}
         ns.cdb.immune, ns.cdb.immuneNames = nil, nil -- 0.9.6: no combat log on Forever
+        -- 0.10.1: the aura check read "no aura" in combat and taught false immunities
+        ns.db.noDot, ns.db.noDotNames = nil, nil
         for _, line in ipairs(blockedEarly) do
             ns.cdb.blocked = ns.cdb.blocked or {}
             table.insert(ns.cdb.blocked, line)
@@ -1255,7 +1224,6 @@ local HELP = {
     "/frot aggro - what the aggro log has collected so far",
     "/frot spells - save your spellbook (name and id) for bug reports",
     "/frot blocked - what the game refused the addon, and from where",
-    "/frot immune [clear] - DoTs learned not to stick on a mob kind",
 }
 
 local function toggle(key)
@@ -1286,23 +1254,6 @@ SlashCmdList.FOREVERROTATION = function(msg)
         local t = ns.cdb and ns.cdb.blocked
         if not t or #t == 0 then ns.Print("nothing blocked so far") end
         for _, line in ipairs(t or {}) do ns.Print(line) end
-    elseif cmd == "immune" then
-        local list = ns.db.noDot
-        if arg == "clear" then
-            ns.db.noDot, ns.db.noDotNames = nil, nil
-            ns.Print("learned immunities forgotten")
-        else
-            local names, any = ns.db.noDotNames or {}, false
-            for key, n in pairs(list or {}) do
-                if n >= 2 then
-                    any = true
-                    local npc, spell = key:match("^(%d+):(.+)$")
-                    ns.Print(("%s (npc %s): %s"):format(names[key] or "?", npc or "?", spell or key))
-                end
-            end
-            if not any then ns.Print("nothing learned yet: a DoT that doesn't stick twice on a mob kind is") end
-            if any then ns.Print("/frot immune clear forgets them") end
-        end
     elseif cmd == "spells" then
         ns.ScanSpellbook()
         local out = {}
