@@ -9,11 +9,6 @@ Small helper for **WoW Forever** (Interface 16001):
   leveling guides:
   - **Hunter** – Mark and Sting only on mobs that live, Aimed Shot vs Multi-Shot by damage, hawks,
     melee weaving, aspect reminder, range zone icon by the nameplate.
-- Long cooldowns on a second square with an orange frame, so they never hide the next spell.
-- No Serpent Sting on mechanicals and elementals, nor on targets the game hides.
-- Read Leyline (Skyborne) before potions when mana or health runs low.
-- In a dungeon, when you are the group's top damage on a boss (numbers from Details!): a small
-    panel offers a party chat line, one click posts it (once per run; off in Settings).
   - **Warrior** – Shout, Charge, Victory Rush, Execute / Overpower / Revenge, Mortal Strike / Bloodthirst,
     Rend, AoE on packs, Heroic Strike only with spare rage, interrupts.
   - **Rogue** – openers, Slice and Dice, Shank, Sinister Strike to 5 points, Eviscerate, cooldowns, Kick.
@@ -26,15 +21,26 @@ Small helper for **WoW Forever** (Interface 16001):
 
   Mana / healing potions and self-heal spells when you're low. Hunter and Warlock have been played
   with the addon; reports for the other classes are very welcome (`/frot trace` logs decisions).
+- Long cooldowns on a second square with an orange frame, so they never hide the next spell.
+- No Serpent Sting on mechanicals and elementals, nor on targets the game hides.
+- Read Leyline (Skyborne) before potions when mana or health runs low.
+- In a dungeon, when you are the group's top damage on a boss (numbers from Details!): a small
+  panel offers a party chat line, one click posts it (once per run; off in Settings).
 - **Damage-per-second numbers on your action buttons** (any class): expected damage of one press
   divided by the time it costs you. Instant spells count as one global cooldown (1.5 s); cast-time
   spells count their cast. Read from the spell's tooltip plus your weapon damage, attack power and crit.
   The same number is added to spell tooltips.
 
+![Damage per second in yellow on the action buttons](media/screenshot-dps.png)
+
+![Next-spell square between the unit frames with its key bind and damage](media/screenshot-square-cf.png)
+
+![Range zone icon by the target's nameplate: in range, 20-28 yd](media/screenshot-range-plate.png)
+
 Numbers are estimates: no hit, armor or resistances; crits counted as double damage; spell power
 is not added for casters.
 
-![Settings window](media/screenshot-settings.png)
+![Settings window: next spell, range zone, big arrow, potions and self-heals, party chat line](media/screenshot-settings.png)
 
 ## Commands
 
