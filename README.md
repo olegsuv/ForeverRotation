@@ -37,6 +37,10 @@ Small helper for **WoW Forever** (Interface 16001):
 
 ![Range zone icon by the target's nameplate: in range, 20-28 yd](media/screenshot-range-plate.png)
 
+![Range zone under the square and by the nameplate: Shoot, 5-20 yd](media/screenshot-zone.png)
+
+![Too far: a big arrow takes the square's place until you step closer](media/screenshot-arrow.png)
+
 Numbers are estimates: no hit, armor or resistances; crits counted as double damage; spell power
 is not added for casters.
 
