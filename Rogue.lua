@@ -37,7 +37,7 @@ end
 local MELEE = { SINISTER, EVISCERATE, BACKSTAB, KICK }
 
 local function rotation()
-    local p = ns.PotionCheck(false); if p then return p end
+    ns.PotionCheck(false)
     local fighting = ns.flag(UnitAffectingCombat("player"))
     local melee = ns.InMelee(MELEE)
     if melee == false then return nil end

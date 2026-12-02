@@ -93,7 +93,7 @@ local function caster()
 end
 
 local function rotation()
-    local p = ns.PotionCheck(true); if p then return p end
+    ns.PotionCheck(true)
     local fighting = ns.flag(UnitAffectingCombat("player"))
     local form = ns.Form()
     local inCaster = form == "" or (form and form == ns.N(MOONKIN))

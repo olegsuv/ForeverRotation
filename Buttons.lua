@@ -398,7 +398,7 @@ function ns.ShowSuggestion(spellID)
     -- Auto Shot already shooting: show it, but don't make it glow (a press would stop it)
     local name = spellID and C_Spell.GetSpellName(spellID)
     local idle = name and ns.idleSpell and name == C_Spell.GetSpellName(ns.idleSpell) and ns.ButtonActive(name)
-    local cdID = live and ns.cdSuggestion or nil
+    local cdID = (live or ns.helping) and ns.cdSuggestion or nil
     local key, btnTex, cdKey, cdTex = glowButtons((show and not move) and spellID or nil, idle, cdID)
     if not icon then return end
     if cdID and ns.db.icon then

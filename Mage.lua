@@ -45,7 +45,7 @@ local function pvp(close, onMe)
 end
 
 local function rotation()
-    local p = ns.PotionCheck(true); if p then return p end
+    ns.PotionCheck(true)
     local fighting = ns.flag(UnitAffectingCombat("player"))
     local s = spec()
     local close = ns.flag(ns.safe(CheckInteractDistance, "target", 3))

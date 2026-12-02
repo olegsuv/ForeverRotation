@@ -22,7 +22,7 @@ local MELEE = { STORMSTRIKE, "Primal Strike" }
 local function totemOut(s, window) return ns.RecentCasts(ns.N(s) or "", window) > 0 end
 
 local function rotation()
-    local p = ns.PotionCheck(true); if p then return p end
+    ns.PotionCheck(true)
     local fighting = ns.flag(UnitAffectingCombat("player"))
     local melee = ns.InMelee(MELEE)
     local lives = ns.Lives(35, 8)

@@ -89,7 +89,7 @@ local function curse(onMe)
 end
 
 local function rotation()
-    local p = ns.PotionCheck(true); if p then return p end
+    ns.PotionCheck(true)
     local fighting = ns.flag(UnitAffectingCombat("player"))
     local s = spec()
     local lives = ns.Lives(35, 8)

@@ -1,3 +1,11 @@
+## 0.11.1
+
+- Fixed: your own health and mana are hidden from addons on Forever (even out of combat), so nothing that depends on them fired: Read Leyline, food and drink, potions, healthstones, defensive buttons against players. They are now read as percentages the way the game allows (the same call EasyFrames uses).
+- Between fights the first square holds the pet, food / drink and Aspect of the Cheetah; Read Leyline (when health or mana isn't full) and Track Humanoids go on the second square, alongside. The second square shows between fights too.
+- Call Pet is found by name whatever the pet is called on the button.
+- Movement is read in a second way when the game hides your speed, so food, drink and Aspect of the Cheetah are offered as they should.
+- `/frot probe` prints what the game lets the addon read about your health, mana and movement (for bug reports).
+
 ## 0.11.0
 
 - New name: Forever Rotation: Max DPS PvE & PvP (same addon folder and settings, `/frot` still works).

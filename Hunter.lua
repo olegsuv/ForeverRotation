@@ -214,6 +214,11 @@ local function petCare()
         if ns.flag(ns.safe(UnitExists, "pet")) ~= true or ns.flag(ns.safe(UnitIsDead, "pet")) == true then
             local revive = sname(REVIVE_PET, "Revive Pet")
             local call = sname(CALL_PET, "Call Pet")
+            if not ns.known[call] then
+                for n in pairs(ns.known) do
+                    if n:find("^Call Pet") then call = n; break end
+                end
+            end
             local okCall, callID = ns.Ready(call)
             if ns.cdb.petDead or not okCall then
                 local ok, id = ns.Ready(revive); if ok then return id end
@@ -231,13 +236,14 @@ local function petCare()
     end
 end
 
--- what to do between fights: the pet first, then food / drink, then the travel aspect
+-- what to do between fights: the pet first, then food / drink, then the travel aspect;
+-- Track Humanoids on the second square, it goes alongside
 local function helper()
-    local track = pvpTracking(); if track then return track end
+    ns.Extra(pvpTracking())
     local pet = petCare(); if pet then return pet end
     local rest = ns.RestHelp(); if rest then return rest end
     -- running somewhere: Aspect of the Cheetah (alone only: Pack would daze the party when hit)
-    if ns.MovingFor(2) then
+    if ns.MovingFor(1) then
         local cheetah = name(ASPECT_CHEETAH)
         if cheetah and ns.known[cheetah] and not ns.PlayerBuff(cheetah) then
             local ok, id = ns.Ready(ASPECT_CHEETAH); if ok then return id end
@@ -257,14 +263,15 @@ end
 local function rotation()
     local mana = ns.Percent("player", Enum.PowerType.Mana)
     local fighting = ns.flag(UnitAffectingCombat("player"))
-    local p = ns.PotionCheck(true, { ARCANE_SHOT, SERPENT_STING }); if p then return p end
+    ns.PotionCheck(true, { ARCANE_SHOT, SERPENT_STING })
     watchPet()
+    -- Track Humanoids in a battleground goes on the second square, whatever the fight does
+    ns.Extra(pvpTracking())
     -- an enemy targeted before the pull: the pet back first, eat / drink if low
     if not fighting and ns.db.helper and not ns.Eating() then
-        local s = pvpTracking() or petCare() or ns.RestHelp(); if s then return s end
+        ns.LeylineExtra()
+        local s = petCare() or ns.RestHelp(); if s then return s end
     end
-    -- tracking dropped in a battleground fight (death, a new instance): on the second square
-    if fighting then ns.Extra(pvpTracking()) end
 
     local zone = ns.Zone()
     local tough = ns.TargetIsTough()

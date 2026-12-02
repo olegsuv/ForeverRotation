@@ -54,6 +54,29 @@ function ns.Print(msg)
     print("|cff66ccffForever Rotation|r: " .. tostring(msg))
 end
 
+-- The raw numbers are secret on Forever (even out of combat); UnitHealthPercent /
+-- UnitPowerPercent with the ScaleTo100 curve give a plain 0-100 (the way EasyFrames reads them).
+-- Without the curve the answer may be a fraction (0-1): any answer above 1 settles that.
+local pctScale = 1
+
+local function percentApi(unit, powerType)
+    local curve = CurveConstants and CurveConstants.ScaleTo100
+    local v
+    if powerType then
+        if not UnitPowerPercent then return nil end
+        v = ns.num(ns.safe(UnitPowerPercent, unit, powerType, false, curve))
+    else
+        if not UnitHealthPercent then return nil end
+        v = ns.num(ns.safe(UnitHealthPercent, unit, true, curve))
+    end
+    if not v then return nil end
+    if curve then return v end
+    if v > 1.0001 then pctScale = 100 end
+    return pctScale == 100 and v or v * 100
+end
+ns.PercentApi = percentApi
+
+-- health (or a power) in percent; nil when the game hides it
 function ns.Percent(unit, powerType)
     local cur, max
     if powerType then
@@ -62,8 +85,12 @@ function ns.Percent(unit, powerType)
         cur, max = ns.safe(UnitHealth, unit), ns.safe(UnitHealthMax, unit)
     end
     cur, max = ns.num(cur), ns.num(max)
-    if not cur or not max or max == 0 then return nil end
-    return cur / max * 100
+    if cur and max then
+        if max == 0 then return nil end -- no such power (a warrior's mana)
+        return cur / max * 100
+    end
+    -- secret in combat: the percent call may still answer
+    return percentApi(unit, powerType)
 end
 
 ---------------------------------------------------------------------------
@@ -815,6 +842,7 @@ end
 
 -- health or mana not full (Read Leyline is free: on cooldown whenever something is missing)
 local function lacking()
+    if ns.usesMana == nil then ns.usesMana = ns.num(ns.safe(UnitPowerType, "player")) == 0 end
     local hp = ns.Percent("player")
     if hp and hp < 90 then return true end
     if ns.usesMana then
@@ -827,7 +855,6 @@ end
 
 -- On the second square, next to the rotation: low health, a healthstone or a healing potion;
 -- anything missing, Read Leyline; short on mana in a fight that lasts, a mana potion.
--- Returns nothing for the main square.
 function ns.PotionCheck(usesMana, probes)
     ns.usesMana, ns.manaProbes = usesMana, probes
     if not ns.db.potions then return nil end
@@ -844,8 +871,11 @@ function ns.PotionCheck(usesMana, probes)
     end
 end
 
--- kept for old callers: the mana potion is on the second square now
-function ns.ManaPotion() return nil end
+-- Read Leyline on the second square whenever health or mana isn't full
+function ns.LeylineExtra()
+    if not ns.db.potions or not lacking() then return end
+    local ok, id = ns.Ready(READ_LEYLINE); if ok then ns.Extra(id) end
+end
 
 ---------------------------------------------------------------------------
 -- Bandages (First Aid): out of combat, or while the enemy is held (a hunter's trap, a sap).
@@ -956,20 +986,26 @@ end
 ns.Eating = eating
 
 -- moving for a while (not just a step): travel buffs only then
+local function moving()
+    local speed = ns.num(ns.safe(GetUnitSpeed, "player"))
+    if speed then return speed > 0 end
+    return IsPlayerMoving and ns.flag(ns.safe(IsPlayerMoving)) == true or false
+end
+ns.Moving = moving
+
 local movingSince
 function ns.MovingFor(secs)
-    local speed = ns.num(ns.safe(GetUnitSpeed, "player")) or 0
-    if speed == 0 then movingSince = nil; return false end
+    if not moving() then movingSince = nil; return false end
     movingSince = movingSince or GetTime()
     return GetTime() - movingSince >= (secs or 2)
 end
 
 -- low between fights: Read Leyline first (free), then the best food / drink you carry
 function ns.RestHelp()
-    if ns.num(ns.safe(GetUnitSpeed, "player")) ~= 0 then return nil end -- you eat standing still
+    if moving() then return nil end -- you eat standing still
     local hp = ns.Percent("player")
     local mana = ns.usesMana ~= false and ns.Percent("player", Enum.PowerType.Mana) or nil
-    if (hp and hp < 90) or (mana and mana < 90) then
+    if lacking() then
         local ok, id = ns.Ready(READ_LEYLINE); if ok then return id end
     end
     local lowHp = hp and hp < (ns.db.restHealth or 60)
@@ -991,6 +1027,7 @@ function ns.Helper()
     if UnitInVehicle and ns.flag(ns.safe(UnitInVehicle, "player")) then return nil end
     if UnitCastingInfo("player") or UnitChannelInfo("player") then return nil end
     if eating() then return nil end
+    ns.LeylineExtra()
     if ns.classHelper then
         local s = ns.classHelper()
         if s then return s end
@@ -1090,6 +1127,8 @@ function ns.TraceState()
     out[#out + 1] = ("en=%d"):format(ns.EnemyCount(ns.aoeRange))
     local ttd, thp = ns.TimeToDie(), ns.Percent("target")
     out[#out + 1] = ("ttd=%s hp=%s"):format(ttd and ("%d"):format(ttd) or "?", thp and ("%d"):format(thp) or "?")
+    local myHp, myMana = ns.Percent("player"), ns.Percent("player", Enum.PowerType.Mana)
+    out[#out + 1] = ("me=%s/%s"):format(myHp and ("%d"):format(myHp) or "?", myMana and ("%d"):format(myMana) or "?")
     for _, s in ipairs(ns.traceSpells) do
         local n = ns.N(s)
         local id = n and ns.known[n]
@@ -1328,10 +1367,20 @@ local function update(_, elapsed)
             cd = ns.extraPick or ns.cdPick
             ns.cdExtra = ns.extraPick ~= nil
         else
-            -- between fights: pet, food, travel aspect
+            -- between fights: pet, food, travel aspect on the first square; tracking and Read
+            -- Leyline on the second
+            ns.cdPick, ns.extraPick = nil, nil
             local ok, res = pcall(ns.Helper)
             if ok then s = res elseif ns.db.debug then ns.Print("helper error: " .. tostring(res)) end
-            helping = s ~= nil
+            cd = ns.extraPick
+            ns.cdExtra = cd ~= nil
+            helping = s ~= nil or cd ~= nil
+        end
+        if ns.db.trace and helping and (s ~= ns.suggestion or cd ~= ns.cdSuggestion) then
+            local myHp, myMana = ns.Percent("player"), ns.Percent("player", Enum.PowerType.Mana)
+            ns.Trace(("helper: %s%s | me=%s/%s moving=%s"):format(s and C_Spell.GetSpellName(s) or "-",
+                cd and (" +" .. (C_Spell.GetSpellName(cd) or cd)) or "",
+                myHp and ("%d"):format(myHp) or "?", myMana and ("%d"):format(myMana) or "?", tostring(ns.Moving())))
         end
         if ns.db.trace and ns.TraceState and ns.HostileTarget() then
             local now = GetTime()
@@ -1440,6 +1489,34 @@ for _, e in ipairs({ "UNIT_ATTACK_POWER", "UNIT_RANGED_ATTACK_POWER", "UNIT_RANG
     pcall(frame.RegisterUnitEvent, frame, e, "player")
 end
 
+-- what the client answers for your own health, mana and movement: readable, secret or missing
+-- (printed, and kept in the saved variables for bug reports)
+local function probeValue(f, ...)
+    if not f then return "missing" end
+    local ok, v = pcall(f, ...)
+    if not ok then return "error" end
+    if v == nil then return "nil" end
+    if isSecret(v) then return "secret" end
+    return tostring(v)
+end
+
+function ns.Probe()
+    local curve = CurveConstants and CurveConstants.ScaleTo100
+    local mana = Enum.PowerType.Mana
+    local lines = {
+        "combat=" .. probeValue(UnitAffectingCombat, "player"),
+        "health=" .. probeValue(UnitHealth, "player") .. "/" .. probeValue(UnitHealthMax, "player"),
+        "healthPct=" .. probeValue(UnitHealthPercent, "player", true) .. " curve=" .. probeValue(UnitHealthPercent, "player", true, curve),
+        "mana=" .. probeValue(UnitPower, "player", mana) .. "/" .. probeValue(UnitPowerMax, "player", mana),
+        "manaPct=" .. probeValue(UnitPowerPercent, "player", mana, false) .. " curve=" .. probeValue(UnitPowerPercent, "player", mana, false, curve),
+        "pet=" .. probeValue(UnitHealth, "pet") .. " petPct=" .. probeValue(UnitHealthPercent, "pet", true, curve),
+        "speed=" .. probeValue(GetUnitSpeed, "player") .. " moving=" .. probeValue(IsPlayerMoving),
+        "addon: hp=" .. tostring(ns.Percent("player")) .. " mana=" .. tostring(ns.Percent("player", mana)) .. " moving=" .. tostring(ns.Moving()),
+    }
+    for _, l in ipairs(lines) do ns.Print(l) end
+    if ns.cdb then ns.cdb.probe = { date("%H:%M:%S"), unpack(lines) } end
+end
+
 ---------------------------------------------------------------------------
 -- Slash commands
 ---------------------------------------------------------------------------
@@ -1455,6 +1532,7 @@ local HELP = {
     "/frot trace - keep a log of rotation decisions (for bug reports) on/off",
     "/frot aggro - what the aggro log has collected so far",
     "/frot spells - save your spellbook (name and id) for bug reports",
+    "/frot probe - what the game lets the addon read about your health, mana and movement",
     "/frot blocked - what the game refused the addon, and from where",
 }
 
@@ -1486,6 +1564,8 @@ SlashCmdList.FOREVERROTATION = function(msg)
         local t = ns.cdb and ns.cdb.blocked
         if not t or #t == 0 then ns.Print("nothing blocked so far") end
         for _, line in ipairs(t or {}) do ns.Print(line) end
+    elseif cmd == "probe" then
+        ns.Probe()
     elseif cmd == "spells" then
         ns.ScanSpellbook()
         local out = {}

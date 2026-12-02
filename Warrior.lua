@@ -102,7 +102,7 @@ local function tankRotation(casting, tough, enemies, r)
 end
 
 local function rotation()
-    local p = ns.PotionCheck(false); if p then return p end
+    ns.PotionCheck(false)
     local fighting = ns.flag(UnitAffectingCombat("player"))
     local melee = ns.InMelee(MELEE)
     local tough = ns.TargetIsTough()
