@@ -1,3 +1,23 @@
+## 0.11.0
+
+- New name: Forever Rotation: Max DPS PvE & PvP (same addon folder and settings, `/frot` still works).
+- Settings live in the game's Options > AddOns > Forever Rotation; the minimap button, the addons menu and `/frot` open them there.
+- Against players (battlegrounds, world PvP), from the Forever PvP guides:
+  - Hunter: a player next to you gets Deterrence (low), Intimidation, Scatter Shot, Freezing Trap (Frost Trap on 2+) and Wing Clip, then the arrow sends you back; at range Scatter Shot stops a healer's cast, Concussive Shot keeps a chaser slowed, Viper Sting drains casters, Scorpid Sting cuts the hit of those without mana (one sting of yours per target). Nothing is shot at a target your trap or Scatter Shot holds: a bandage instead when you need one. No Aimed Shot with a player on you, no Disengage (it only drops threat on Forever). Track Humanoids in battlegrounds.
+  - Warrior: Pummel / Shield Bash, Hamstring, Mortal Strike, Piercing Howl, Intimidating Shout, Shield Wall / Retaliation when low.
+  - Rogue: Kick, Gouge, Kidney Shot after Cheap Shot has worn off, Evasion, Vanish.
+  - Mage: Counterspell, Ice Block, Ice Barrier, Frost Nova and Cone of Cold on a player next to you.
+  - Warlock: Fear (not into diminishing returns), Howl of Terror, Death Coil, Curse of Tongues on casters and Exhaustion on melee, no Wrack with a player next to you.
+  - Priest: Silence, Power Word: Shield, Psychic Scream, Fear Ward against Warlocks and Priests.
+  - Paladin: Divine Shield under 20 %, Hammer of Justice to get a heal off.
+  - Shaman: Earth Shock, Grounding, Tremor against fears, Earthbind, Frost Shock on runners.
+  - Druid: Barkskin, Entangling Roots on a player next to you, Nature's Swiftness for an instant heal.
+  - Racials on the second square: Blood Fury, Berserking, Elune's Light; Rapid Regeneration, Will to Survive, Stoneform when low; War Stomp on 2+.
+  - In a battleground a target the game hides is taken for a player; its class is remembered from when you picked it.
+- Between fights (no enemy targeted, out of combat; Settings: "Between fights"): call, revive, heal and feed the pet (Hunter), a bandage and the best food / drink you carry when low (thresholds in Settings), Aspect of the Cheetah when you run. With an enemy targeted before the pull: the pet and food first.
+- The second square (green frame) now holds what to press alongside the main one: a healthstone or healing potion when low, Read Leyline whenever health or mana isn't full, a mana potion. A potion no longer takes the place of your next spell.
+- Hunter: Mend Pet in combat when the pet is under 30 %.
+
 ## 0.10.1
 
 - Fixed: Serpent Sting disappeared on ordinary mobs (murlocs...). The DoT learning read "no aura" in combat, where the game hides your auras on the target, and taught false immunities. It is gone, and what it learned is forgotten.

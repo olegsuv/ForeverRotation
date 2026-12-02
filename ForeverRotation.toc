@@ -1,6 +1,6 @@
 ## Interface: 16001
-## Title: Forever Rotation
-## Notes: Next-spell suggestion for every class and damage-per-second numbers on your action buttons (WoW Forever).
+## Title: Forever Rotation: Max DPS PvE & PvP
+## Notes: Next spell for every class in PvE and PvP, what to do between fights, damage per second on your buttons (WoW Forever).
 ## Author: olegsuv
 ## Version: @project-version@
 ## SavedVariables: ForeverRotationDB

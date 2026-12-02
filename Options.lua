@@ -43,6 +43,14 @@ local function build()
     win:AddSlider("Self-heal spell below (healers, hybrids)", 10, 70, 5, function() return db.selfHeal end,
         function(v) db.selfHeal = v end, pct)
 
+    win:AddHeader("Between fights")
+    win:AddCheck("Suggest what to do out of combat: call, revive, feed and heal the pet, eat and drink, travel aspect",
+        function() return db.helper end, function(v) db.helper = v end)
+    win:AddSlider("Eat below", 20, 90, 5, function() return db.restHealth end,
+        function(v) db.restHealth = v end, pct)
+    win:AddSlider("Drink below", 20, 90, 5, function() return db.restMana end,
+        function(v) db.restMana = v end, pct)
+
     win:AddHeader("Other")
     win:AddCheck("Collect aggro data (distance and level when mobs aggro)", function() return db.aggroLog end,
         function(v) db.aggroLog = v end)
@@ -63,6 +71,7 @@ function ns.ToggleOptions()
 end
 
 function ns.InitOptions()
+    if not win then build() end -- the page in Options > AddOns
     mini = ns.UI.MinimapButton({
         name = "ForeverRotationMinimapButton",
         icon = ICON,

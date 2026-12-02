@@ -278,7 +278,8 @@ function ns.InitIcon()
     end)
     icon:Hide()
 
-    -- second square, right of the first: a long cooldown that is due (orange frame)
+    -- second square, right of the first: a long cooldown that is due (orange frame), or something
+    -- to press alongside the first: a potion, a healthstone, Read Leyline (green frame)
     local cd = CreateFrame("Frame", "ForeverRotationCooldownIcon", UIParent, "BackdropTemplate")
     cd:SetSize(40, 40)
     cd:SetFrameStrata("MEDIUM")
@@ -312,7 +313,7 @@ function ns.InitIcon()
         if self.elapsed < 0.2 then return end
         self.elapsed = 0
         -- only under a square that shows something: no caption on its own
-        local shown = ns.db.icon and ns.HostileTarget() and (ns.move or ns.suggestion)
+        local shown = ns.db.icon and (ns.HostileTarget() or ns.helping) and (ns.move or ns.suggestion)
         local z = shown and ns.db.zone and ns.zoneUseful and ns.Zone()
         local d = z and ZONES[z]
         local s = ns.suggestion
@@ -393,21 +394,23 @@ end
 function ns.ShowSuggestion(spellID)
     local live = ns.HostileTarget()
     local move = live and ns.move or nil
+    local show = live or (ns.helping and spellID ~= nil) -- between fights: the helper's pick
     -- Auto Shot already shooting: show it, but don't make it glow (a press would stop it)
     local name = spellID and C_Spell.GetSpellName(spellID)
     local idle = name and ns.idleSpell and name == C_Spell.GetSpellName(ns.idleSpell) and ns.ButtonActive(name)
     local cdID = live and ns.cdSuggestion or nil
-    local key, btnTex, cdKey, cdTex = glowButtons((live and not move) and spellID or nil, idle, cdID)
+    local key, btnTex, cdKey, cdTex = glowButtons((show and not move) and spellID or nil, idle, cdID)
     if not icon then return end
     if cdID and ns.db.icon then
         icon.cd:SetScale(ns.db.iconScale or 1)
         icon.cd.tex:SetTexture(cdTex or suggestionTexture(cdID))
+        if ns.cdExtra then icon.cd:SetBackdropBorderColor(0.3, 1, 0.35, 1) else icon.cd:SetBackdropBorderColor(1, 0.55, 0.1, 1) end
         icon.cd.key:SetText(cdKey or "")
         icon.cd:Show()
     else
         icon.cd:Hide()
     end
-    if live and ns.db.icon and (move or spellID) then
+    if show and ns.db.icon and (move or spellID) then
         if move then
             -- step closer: green arrow up; step back: red arrow down
             local back = move == "back"

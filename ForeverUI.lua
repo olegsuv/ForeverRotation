@@ -1,5 +1,6 @@
 -- Small UI kit shared by the Forever addons: a minimap button that sits on the
--- minimap edge (drag to move) and a simple options window.
+-- minimap edge (drag to move) and an options page in the game's Options > AddOns
+-- (a plain window where the client has no such list).
 local ADDON, ns = ...
 
 local UI = {}
@@ -94,11 +95,55 @@ function UI.Version()
 end
 
 ---------------------------------------------------------------------------
--- Options window
+-- Options page: Options > AddOns > <title>, scrolling when it is long. The minimap button, the
+-- addons menu and the slash command open the game's options at this page.
 ---------------------------------------------------------------------------
 local Window = {}
 
-function UI.Window(name, title, width)
+local SETTINGS = Settings and Settings.RegisterCanvasLayoutCategory and Settings.RegisterAddOnCategory
+    and Settings.OpenToCategory and true or false
+
+-- the page inside the game's options: a canvas with a scroll frame, controls on its child
+local function settingsPage(name, title, width)
+    local canvas = CreateFrame("Frame")
+    canvas.name = title
+    canvas.OnCommit = function() end
+    canvas.OnDefault = function() end
+
+    local head = canvas:CreateFontString(nil, "OVERLAY", "GameFontHighlightLarge")
+    head:SetPoint("TOPLEFT", 16, -16)
+    head:SetText(title)
+    local ver = canvas:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+    ver:SetPoint("LEFT", head, "RIGHT", 8, -1)
+    ver:SetText("v" .. UI.Version())
+
+    local scroll = tryFrame("ScrollFrame", nil, canvas, "UIPanelScrollFrameTemplate")
+    scroll:SetPoint("TOPLEFT", 0, -40)
+    scroll:SetPoint("BOTTOMRIGHT", -28, 8)
+    scroll:EnableMouseWheel(true)
+    scroll:SetScript("OnMouseWheel", function(sf, delta)
+        local range = sf:GetVerticalScrollRange() or 0
+        sf:SetVerticalScroll(math.max(0, math.min(range, sf:GetVerticalScroll() - delta * 40)))
+    end)
+
+    local f = CreateFrame("Frame", name, scroll)
+    f:SetSize(width, 100)
+    scroll:SetScrollChild(f)
+    f.y = -4
+    f.width = width
+    f.inSettings = true
+    f.canvas = canvas
+
+    canvas.OnRefresh = function() f:Refresh() end
+    canvas:SetScript("OnShow", function() f:Refresh() end)
+    local category = Settings.RegisterCanvasLayoutCategory(canvas, title)
+    Settings.RegisterAddOnCategory(category)
+    f.category = category
+    return f
+end
+
+-- the old floating window (clients without the AddOns options list)
+local function floatingWindow(name, title, width)
     local ok, f = pcall(CreateFrame, "Frame", name, UIParent, "BasicFrameTemplateWithInset")
     if not ok or not f then
         -- template missing in this client: plain dialog look
@@ -112,7 +157,7 @@ function UI.Window(name, title, width)
         local close = CreateFrame("Button", nil, f, "UIPanelCloseButton")
         close:SetPoint("TOPRIGHT", -4, -4)
     end
-    f:SetSize(width or 340, 100)
+    f:SetSize(width, 100)
     f:SetPoint("CENTER")
     f:SetFrameStrata("DIALOG")
     f:SetMovable(true)
@@ -134,10 +179,21 @@ function UI.Window(name, title, width)
     f.versionText = v
 
     f.y = -34
-    f.width = width or 340
+    f.width = width
+    f:SetScript("OnShow", function(self) self:Refresh() end)
+    return f
+end
+
+-- width: of the floating window; the options page is wider
+function UI.Window(name, title, width)
+    local f
+    if SETTINGS then
+        local ok, page = pcall(settingsPage, name, title, 560)
+        if ok then f = page end
+    end
+    f = f or floatingWindow(name, title, width or 340)
     f.controls = {}
     for k, v in pairs(Window) do f[k] = v end
-    f:SetScript("OnShow", function(self) self:Refresh() end)
     return f
 end
 
@@ -145,8 +201,19 @@ function Window:Refresh()
     for _, c in ipairs(self.controls) do c:Refresh() end
 end
 
+-- open the game's options at this page (close them when it is already showing)
 function Window:Toggle()
-    if self:IsShown() then self:Hide() else self:Show() end
+    if not self.category then
+        if self:IsShown() then self:Hide() else self:Show() end
+        return
+    end
+    if SettingsPanel and SettingsPanel:IsShown() and self.canvas:IsVisible() then
+        if HideUIPanel then HideUIPanel(SettingsPanel) else SettingsPanel:Hide() end
+        return
+    end
+    local id = self.category.GetID and self.category:GetID() or self.category.ID
+    local ok = pcall(Settings.OpenToCategory, id)
+    if not ok then print("|cff66ccff" .. tostring(self.canvas.name) .. "|r: Options > AddOns > " .. tostring(self.canvas.name)) end
 end
 
 function Window:AddHeader(text)
@@ -210,10 +277,12 @@ function Window:AddSlider(label, min, max, step, get, set, fmt)
     s:SetMinMaxValues(min, max)
     s:SetValueStep(step)
     if s.SetObeyStepOnDrag then s:SetObeyStepOnDrag(true) end
-    s:EnableMouseWheel(true)
-    s:SetScript("OnMouseWheel", function(sl, delta)
-        sl:SetValue(math.max(min, math.min(max, sl:GetValue() + delta * step)))
-    end)
+    if not self.inSettings then
+        s:EnableMouseWheel(true)
+        s:SetScript("OnMouseWheel", function(sl, delta)
+            sl:SetValue(math.max(min, math.min(max, sl:GetValue() + delta * step)))
+        end)
+    end
     s:SetScript("OnValueChanged", function(sl, v)
         v = math.floor(v / step + 0.5) * step
         value:SetText(fmt(v))
@@ -328,5 +397,5 @@ end
 
 function Window:Finish()
     self:AddFamily()
-    self:SetHeight(-self.y + 26) -- room for the version line
+    self:SetHeight(-self.y + (self.inSettings and 8 or 26)) -- the floating window: room for the version line
 end

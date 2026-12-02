@@ -10,6 +10,33 @@ local LIFE_TAP, DRAIN_LIFE, DRAIN_SOUL, SIPHON_LIFE, SHADOWBURN = 1454, 689, 112
 local CONFLAGRATE, SEARING_PAIN, HELLFIRE, RAIN_OF_FIRE, DEATH_COIL = 17962, 5676, 1949, 5740, 6789
 local DEMON_SKIN, DEMON_ARMOR, SOUL_FIRE, AMPLIFY = 687, 706, 6353, 18288
 local ELEMENTS, TONGUES, EXHAUSTION = 1490, 1714, 18223
+local FEAR, HOWL = 5782, 5484
+
+--[[ Players (Forever PvP guides, 11/2026): Fear the melee player on you (not again while it would
+  be diminished), Howl of Terror on 2+ close, Death Coil once Fear has been used or when low;
+  Curse of Tongues on casters, Curse of Exhaustion (else Weakness) on melee; no Wrack channel
+  with a melee player on you. ]]
+local function pvp(close)
+    local melee = ns.TargetMelee()
+    local feared = ns.RecentCasts(ns.N(FEAR) or "Fear", 20) > 0
+    return first(
+        function() if close and ns.EnemyCount() >= 2 then return R(HOWL) end end,
+        function() if close and melee ~= false and not feared then return R(FEAR, true) end end,
+        function() if close and (feared or ns.LowHealth(40)) then return R(DEATH_COIL, true) end end
+    )
+end
+
+local function pvpCurse()
+    local melee = ns.TargetMelee()
+    if melee == false and ns.TargetUsesMana() == true then
+        if ns.Known(TONGUES) then return TONGUES end
+        if ns.Known("Curse of Tongues") then return "Curse of Tongues" end
+    elseif melee == true then
+        for _, s in ipairs({ EXHAUSTION, "Curse of Exhaustion", WEAKNESS, "Curse of Weakness" }) do
+            if ns.Known(s) then return s end
+        end
+    end
+end
 
 --[[ Priority, from the Forever warlock guides (Maxroll, Mobalytics, Wowhead, Icy Veins, 11/2026):
   Curses are Banes in Forever (Bane of Agony / Doom / Havoc) plus one utility Curse, and DoTs crit.
@@ -76,6 +103,12 @@ local function rotation()
     local myBane = agony
     if doom() and ns.Lives(80, 50) and not ns.flag(ns.safe(UnitIsPlayer, "target")) then myBane = doom() end
     local myCurse = (tough and ns.Lives(35, 20)) and curse(onMe) or nil
+    local player = ns.PvP()
+    local close = ns.flag(ns.safe(CheckInteractDistance, "target", 3)) == true
+    if player then
+        myCurse = pvpCurse() or myCurse
+        local r = pvp(close); if r then return r end
+    end
 
     if not fighting then
         local armor = ns.Known(DEMON_ARMOR) and DEMON_ARMOR or DEMON_SKIN
@@ -102,11 +135,11 @@ local function rotation()
         -- DoTs on mobs that live
         function() if lives and s == "destro" and not up(IMMOLATE) then return R(IMMOLATE, true) end end,
         function() if lives and myBane and not anyUp(BANES) then return R(myBane, true) end end,
-        function() if tough and myCurse and not anyUp(CURSES) then return R(myCurse, true) end end,
+        function() if (tough or player) and myCurse and not anyUp(CURSES) then return R(myCurse, true) end end,
         function() if lives and not up(CORRUPTION) then return R(CORRUPTION, true) end end,
         function() if ns.Lives(35, 12) and not up(SIPHON_LIFE) then return R(SIPHON_LIFE, true) end end,
         function() if lives and s ~= "affli" and not up(IMMOLATE) then return R(IMMOLATE, true) end end,
-        function() if lives and up(CORRUPTION) then return R("Wrack", true) end end,
+        function() if lives and up(CORRUPTION) and not (player and close) then return R("Wrack", true) end end,
         -- dying mob: grab a shard
         function() if ns.Dying(20, 4) and not tough and (ns.num(ns.safe(C_Item.GetItemCount, 6265)) or 0) < 5 then return R(DRAIN_SOUL, true) end end,
         function() if lowMana then return ns.Wand() end end,
@@ -133,6 +166,8 @@ function ns.InitClass()
     d[n(ELEMENTS) or "Curse of the Elements"] = 300
     d[n(WEAKNESS) or "Curse of Weakness"] = 120
     d[n(SIPHON_LIFE) or "Siphon Life"] = 30
+    d[n(TONGUES) or "Curse of Tongues"] = 30
+    d[n(EXHAUSTION) or "Curse of Exhaustion"] = 12
     ns.rangeProbes = { SHADOW_BOLT, IMMOLATE, CORRUPTION }
     ns.zoneText = { shoot = "In range" }
     ns.traceSpells = { SHADOW_BOLT, IMMOLATE, CORRUPTION, AGONY, LIFE_TAP, DRAIN_LIFE }

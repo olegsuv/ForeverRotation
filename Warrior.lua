@@ -11,6 +11,24 @@ local BLOODRAGE, REVENGE, SHIELD_BASH, CLEAVE, WHIRLWIND = 2687, 6572, 72, 845, 
 local MORTAL_STRIKE, BLOODTHIRST, DEATH_WISH, SWEEPING, SHIELD_SLAM = 12294, 23881, 12292, 12328, 23922
 local PUMMEL, INTERCEPT, SLAM = 6552, 20252, 1464
 local DEF_STANCE, TAUNT, SHIELD_BLOCK, MOCKING_BLOW = 71, 355, 2565, 694
+local INTIM_SHOUT, PIERCING_HOWL, SHIELD_WALL, RETALIATION = 5246, 12323, 871, 20230
+
+--[[ Players (Forever PvP guides, 11/2026): Pummel / Shield Bash a cast, Hamstring whoever isn't
+  slowed (before the damage), Mortal Strike stays up on them, Piercing Howl on 2+, Intimidating
+  Shout when they gang up or you are low, Shield Wall / Retaliation when you are about to die. ]]
+local function pvp(casting, enemies)
+    local onMe = ns.TargetOnMe()
+    return first(
+        function() if casting then return R(PUMMEL, true) end end,
+        function() if casting then return R(SHIELD_BASH, true) end end,
+        function() if ns.LowHealth(30) and onMe ~= false then return R(SHIELD_WALL) end end,
+        function() if ns.LowHealth(30) and onMe ~= false then return R(RETALIATION) end end,
+        function() if (enemies >= 3 or ns.LowHealth(35)) and onMe ~= false then return R(INTIM_SHOUT) end end,
+        function() if not ns.DebuffUp(ns.N(HAMSTRING)) then return R(HAMSTRING, true) end end,
+        function() if enemies >= 2 and not ns.DebuffUp(ns.N(PIERCING_HOWL)) then return R(PIERCING_HOWL) end end,
+        function() return R(MORTAL_STRIKE, true) end
+    )
+end
 
 --[[ Priority, from the Forever warrior guides (Maxroll, Mobalytics, Wowhead, 11/2026):
   Pull: Battle Shout, Charge. Victory Rush whenever it lights up (baseline in Forever).
@@ -111,6 +129,9 @@ local function rotation()
     end
 
     local casting = ns.TargetCasting()
+    if ns.PvP() then
+        local s = pvp(casting, enemies); if s then return s end
+    end
     if tanking() then return tankRotation(casting, tough, enemies, r) end
 
     local hasMain = hasMainStrike()
@@ -161,6 +182,7 @@ function ns.InitClass()
     d[ns.N(THUNDER_CLAP) or "Thunder Clap"] = 10
     d[ns.N(DEMO_SHOUT) or "Demoralizing Shout"] = 30
     d[ns.N(HAMSTRING) or "Hamstring"] = 15
+    d[ns.N(PIERCING_HOWL) or "Piercing Howl"] = 6
     ns.meleeProbes = MELEE
     ns.traceSpells = { HEROIC_STRIKE, REND, SUNDER, REVENGE, OVERPOWER, EXECUTE, MORTAL_STRIKE, BLOODTHIRST, "Victory Rush" }
     ns.rotation = rotation

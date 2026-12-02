@@ -17,6 +17,9 @@ ns.DEFAULTS = {
     trace = true,      -- keep a short log of rotation decisions in SavedVariables (debug)
     aggroLog = true,   -- log at what distance / level mobs aggro on you (data for an aggro indicator)
     brag = true,       -- party chat line when you top the damage in a dungeon (once per run, after a boss)
+    helper = true,     -- between fights (no enemy targeted, out of combat): pet, food and drink, travel aspect
+    restHealth = 60,   -- between fights: eat below this % health
+    restMana = 50,     -- between fights: drink below this % mana
 }
 
 local GetTime, pcall, ipairs, pairs, type = GetTime, pcall, ipairs, pairs, type
@@ -421,6 +424,12 @@ function ns.NoteTargetPicked()
     if readable(cls) then picked.cls = cls end
     local lvl = ns.safe(UnitLevel, "target")
     if readable(lvl) then picked.level = lvl end
+    local pl = ns.flag(ns.safe(UnitIsPlayer, "target"))
+    if pl ~= nil then picked.player = pl end
+    local pt = ns.num(ns.safe(UnitPowerType, "target"))
+    if pt then picked.power = pt end
+    local _, file = ns.safe(UnitClass, "target")
+    if readable(file) then picked.class = file end
 end
 
 -- the game hides who the target is right now (combat inside an instance)
@@ -444,6 +453,49 @@ function ns.TargetLevel()
     local lvl = ns.safe(UnitLevel, "target")
     if readable(lvl) then return lvl end
     return picked.level
+end
+
+-- an enemy player: as the game says or as picked; in a battleground or arena a target the game
+-- hides is taken for a player (nearly every enemy there is one)
+function ns.TargetIsPlayer()
+    local p = ns.flag(ns.safe(UnitIsPlayer, "target"))
+    if p ~= nil then return p end
+    if picked.player ~= nil then return picked.player end
+    local _, instance = IsInInstance()
+    return instance == "pvp" or instance == "arena"
+end
+
+-- the target's class ("MAGE") and power type (0 mana, 1 rage, 3 energy), live or as picked
+function ns.TargetClassFile()
+    local _, file = ns.safe(UnitClass, "target")
+    if readable(file) then return file end
+    return picked.class
+end
+
+local function targetPower()
+    local pt = ns.num(ns.safe(UnitPowerType, "target"))
+    if pt then return pt end
+    return picked.power
+end
+
+-- fights with mana (casters, healers, hybrids in caster form): true / false / nil (unknown)
+local MANA_CLASS = { MAGE = true, PRIEST = true, WARLOCK = true, PALADIN = true, SHAMAN = true, DRUID = true, HUNTER = true }
+function ns.TargetUsesMana()
+    local pt = targetPower()
+    if pt then return pt == 0 end
+    local file = ns.TargetClassFile()
+    if file then return MANA_CLASS[file] or false end
+    return nil
+end
+
+-- fights in melee (warriors, rogues, paladins, shamans, druids in cat / bear): true / false / nil
+local MELEE_CLASS = { WARRIOR = true, ROGUE = true, PALADIN = true, SHAMAN = true }
+function ns.TargetMelee()
+    local pt = targetPower()
+    if pt == 1 or pt == 3 then return true end
+    local file = ns.TargetClassFile()
+    if file then return MELEE_CLASS[file] or false end
+    return nil
 end
 
 -- for the trace: what the game lets us read about the target right now
@@ -479,7 +531,7 @@ local function targetGuid()
 end
 
 local function isPlayerTarget()
-    return ns.flag(ns.safe(UnitIsPlayer, "target")) == true
+    return ns.TargetIsPlayer() == true
 end
 
 local function killKind()
@@ -734,6 +786,14 @@ ns.ResetComboEstimate = function() cpEst = 0 end
 ---------------------------------------------------------------------------
 ns.MANA_POTIONS = { 13444, 13443, 6149, 3827, 3385, 2455 }
 ns.HEAL_POTIONS = { 13446, 3928, 1710, 929, 858, 118 }
+-- healthstones, major to minor (with the Improved Healthstone ranks): before a healing potion
+ns.HEALTHSTONES = { 9421, 19012, 19013, 5510, 19010, 19011, 5509, 19008, 19009, 5511, 19006, 19007, 5512, 19004, 19005 }
+
+-- the second square: something to press alongside the main one (potions, Read Leyline, off the
+-- global cooldown or free). Wins over a long cooldown there.
+function ns.Extra(id)
+    if id and not ns.extraPick then ns.extraPick = id end
+end
 
 -- usesMana: the class runs on mana
 -- usesMana: the class drinks mana potions; probes: basic spells whose "no mana" answer stands
@@ -753,30 +813,195 @@ local function manaShort()
     return false
 end
 
--- low health: Read Leyline, else a healing potion. Low mana: Read Leyline, before anything
--- else. The mana potion waits until the rotation has nothing left to cast (ns.ManaPotion).
+-- health or mana not full (Read Leyline is free: on cooldown whenever something is missing)
+local function lacking()
+    local hp = ns.Percent("player")
+    if hp and hp < 90 then return true end
+    if ns.usesMana then
+        local mana = ns.Percent("player", Enum.PowerType.Mana)
+        if mana then return mana < 90 end
+        return manaShort()
+    end
+    return false
+end
+
+-- On the second square, next to the rotation: low health, a healthstone or a healing potion;
+-- anything missing, Read Leyline; short on mana in a fight that lasts, a mana potion.
+-- Returns nothing for the main square.
 function ns.PotionCheck(usesMana, probes)
     ns.usesMana, ns.manaProbes = usesMana, probes
     if not ns.db.potions then return nil end
-    if not ns.flag(UnitAffectingCombat("player")) then return nil end
+    local fighting = ns.flag(UnitAffectingCombat("player"))
     local hp = ns.Percent("player")
-    if hp and hp < ns.db.potionHealth then
-        local ok, id = ns.Ready(READ_LEYLINE); if ok then return id end
-        local s = ns.ReadyItem(ns.HEAL_POTIONS); if s then return s end
+    if fighting and hp and hp < ns.db.potionHealth then
+        ns.Extra(ns.ReadyItem(ns.HEALTHSTONES) or ns.ReadyItem(ns.HEAL_POTIONS))
     end
-    if manaShort() and ns.Lives(30, 10) then
-        local ok, id = ns.Ready(READ_LEYLINE); if ok then return id end
+    if lacking() then
+        local ok, id = ns.Ready(READ_LEYLINE); if ok then ns.Extra(id) end
+    end
+    if fighting and usesMana and manaShort() and ns.Lives(30, 10) then
+        ns.Extra(ns.ReadyItem(ns.MANA_POTIONS))
     end
 end
 
--- mana potion: short on mana, on a mob that will live, in combat, Read Leyline not ready
-function ns.ManaPotion()
-    if not ns.usesMana or not ns.db.potions then return nil end
-    if not ns.flag(UnitAffectingCombat("player")) then return nil end
-    if manaShort() and ns.Lives(30, 10) then -- not for a mob about to die
-        local s = ns.ReadyItem(ns.MANA_POTIONS); if s then return s end
+-- kept for old callers: the mana potion is on the second square now
+function ns.ManaPotion() return nil end
+
+---------------------------------------------------------------------------
+-- Bandages (First Aid): out of combat, or while the enemy is held (a hunter's trap, a sap).
+-- "Recently Bandaged" lasts 60 s; in combat the game hides it, so the last bandage is
+-- remembered. Heavy Runecloth to Linen.
+---------------------------------------------------------------------------
+ns.BANDAGES = { 14530, 14529, 8545, 8544, 6451, 6450, 3531, 3530, 2581, 1251 }
+
+function ns.Bandage(belowPct)
+    local hp = ns.Percent("player")
+    if not hp or hp >= (belowPct or 70) then return nil end
+    if ns.RecentCasts("First Aid", 60) > 0 then return nil end
+    if C_UnitAuras and C_UnitAuras.GetAuraDataBySpellName then
+        local a = ns.safe(C_UnitAuras.GetAuraDataBySpellName, "player", "Recently Bandaged", "HARMFUL")
+        if a ~= nil and not isSecret(a) then return nil end
+    end
+    for _, itemID in ipairs(ns.BANDAGES) do
+        local count = ns.num(ns.safe(C_Item.GetItemCount, itemID))
+        if count and count > 0 and ns.flag(ns.safe(C_Item.IsUsableItem, itemID)) ~= false then
+            local s = ns.ReadyItem({ itemID })
+            if s then return s end
+        end
     end
 end
+
+---------------------------------------------------------------------------
+-- Against players, for every class: racial cooldowns off the global cooldown go on the second
+-- square (Blood Fury, Berserking on cooldown; Rapid Regeneration, Stoneform, Will to Survive when
+-- low). War Stomp with two enemies close.
+---------------------------------------------------------------------------
+function ns.PvP()
+    return ns.TargetIsPlayer() == true and ns.HostileTarget()
+end
+
+function ns.PvPExtras()
+    if not ns.PvP() or not ns.flag(UnitAffectingCombat("player")) then return end
+    local hp = ns.Percent("player")
+    local function try(name) local ok, id = ns.Ready(name); if ok then ns.Extra(id) end end
+    if hp and hp < 40 then try("Rapid Regeneration"); try("Will to Survive") end
+    if hp and hp < 60 and ns.TargetMelee() == true then try("Stoneform") end
+    try("Blood Fury"); try("Berserking"); try("Elune's Light")
+    if ns.EnemyCount() >= 2 and ns.flag(ns.safe(CheckInteractDistance, "target", 3)) then try("War Stomp") end
+end
+
+---------------------------------------------------------------------------
+-- Between fights (ns.db.helper): out of combat, no enemy targeted. The class module adds its
+-- own (ns.classHelper: pet, travel aspect); food and drink are for everyone. Nothing while you
+-- eat or drink, are dead, mounted, on a flight path or in a vehicle.
+---------------------------------------------------------------------------
+local FOOD_CLASS, FOOD_SUBCLASS = 0, 5
+local EATING = { "Food", "Drink", "Refreshment", "Food & Drink", "Еда", "Питье", "Питьё" }
+local food, foodDirty = {}, true -- { food = itemID, drink = itemID }
+local wellFedCache = {}
+
+local function wellFedItem(itemID)
+    if wellFedCache[itemID] ~= nil then return wellFedCache[itemID] end
+    local fed = false
+    local data = C_TooltipInfo and C_TooltipInfo.GetItemByID and ns.safe(C_TooltipInfo.GetItemByID, itemID)
+    if type(data) == "table" and data.lines then
+        for _, line in ipairs(data.lines) do
+            local t = type(line.leftText) == "string" and not isSecret(line.leftText) and line.leftText:lower()
+            if t and (t:find("well fed", 1, true) or t:find("сыт", 1, true)) then fed = true end
+        end
+        wellFedCache[itemID] = fed
+    end
+    return fed
+end
+
+-- the best food and drink in the bags you can use (highest required level); buff food stays
+local function scanFood()
+    foodDirty = false
+    food = {}
+    local best = {}
+    local level = UnitLevel("player") or 1
+    for bag = 0, 4 do
+        for slot = 1, (C_Container.GetContainerNumSlots(bag) or 0) do
+            local info = C_Container.GetContainerItemInfo(bag, slot)
+            local id = info and info.itemID
+            if id then
+                local _, _, _, ilvl, minLevel, _, _, _, _, _, _, classID, subID = C_Item.GetItemInfo(id)
+                if classID == FOOD_CLASS and subID == FOOD_SUBCLASS and (minLevel or 0) <= level then
+                    local spell = C_Item.GetItemSpell(id)
+                    spell = type(spell) == "string" and spell or ""
+                    local rank = (minLevel or 0) * 1000 + (ilvl or 0)
+                    local kinds = {}
+                    if spell:find("Drink", 1, true) or spell:find("Пить", 1, true) then kinds.drink = true end
+                    if spell:find("Food", 1, true) or spell:find("Еда", 1, true) then kinds.food = true end
+                    if spell:find("Refreshment", 1, true) then kinds.food, kinds.drink = true, true end
+                    if next(kinds) and not wellFedItem(id) then
+                        for k in pairs(kinds) do
+                            if not best[k] or rank > best[k] then best[k], food[k] = rank, id end
+                        end
+                    end
+                end
+            end
+        end
+    end
+end
+
+local function eating()
+    if not (C_UnitAuras and C_UnitAuras.GetAuraDataBySpellName) then return false end
+    for _, n in ipairs(EATING) do
+        local a = ns.safe(C_UnitAuras.GetAuraDataBySpellName, "player", n, "HELPFUL")
+        if a ~= nil and not isSecret(a) then return true end
+    end
+    return false
+end
+ns.Eating = eating
+
+-- moving for a while (not just a step): travel buffs only then
+local movingSince
+function ns.MovingFor(secs)
+    local speed = ns.num(ns.safe(GetUnitSpeed, "player")) or 0
+    if speed == 0 then movingSince = nil; return false end
+    movingSince = movingSince or GetTime()
+    return GetTime() - movingSince >= (secs or 2)
+end
+
+-- low between fights: Read Leyline first (free), then the best food / drink you carry
+function ns.RestHelp()
+    if ns.num(ns.safe(GetUnitSpeed, "player")) ~= 0 then return nil end -- you eat standing still
+    local hp = ns.Percent("player")
+    local mana = ns.usesMana ~= false and ns.Percent("player", Enum.PowerType.Mana) or nil
+    if (hp and hp < 90) or (mana and mana < 90) then
+        local ok, id = ns.Ready(READ_LEYLINE); if ok then return id end
+    end
+    local lowHp = hp and hp < (ns.db.restHealth or 60)
+    local lowMana = mana and mana < (ns.db.restMana or 50)
+    if not (lowHp or lowMana) then return nil end
+    if lowHp then
+        local b = ns.Bandage(ns.db.restHealth or 60); if b then return b end
+    end
+    if foodDirty then scanFood() end
+    local pick
+    if lowMana and food.drink then pick = food.drink elseif lowHp and food.food then pick = food.food end
+    if pick then return (ns.ReadyItem({ pick })) end
+end
+
+function ns.Helper()
+    if not ns.db.helper then return nil end
+    if ns.flag(UnitAffectingCombat("player")) then return nil end
+    if UnitIsDeadOrGhost("player") or IsMounted() or UnitOnTaxi("player") then return nil end
+    if UnitInVehicle and ns.flag(ns.safe(UnitInVehicle, "player")) then return nil end
+    if UnitCastingInfo("player") or UnitChannelInfo("player") then return nil end
+    if eating() then return nil end
+    if ns.classHelper then
+        local s = ns.classHelper()
+        if s then return s end
+    end
+    return ns.RestHelp()
+end
+
+local bagWatch = CreateFrame("Frame")
+bagWatch:RegisterEvent("BAG_UPDATE_DELAYED")
+bagWatch:RegisterEvent("PLAYER_LEVEL_UP")
+bagWatch:SetScript("OnEvent", function() foodDirty = true end)
 
 -- you are low: true when health readable and under the heal threshold
 function ns.LowHealth(pct)
@@ -1094,12 +1319,19 @@ local function update(_, elapsed)
     if elapsedSuggest >= 0.15 then
         elapsedSuggest = 0
         local s, cd
+        local helping = false
         if ns.rotation and ns.HostileTarget() then
-            ns.cdPick = nil
+            ns.cdPick, ns.extraPick = nil, nil
             local ok, res = pcall(ns.rotation)
             if ok then s = res elseif ns.db.debug then ns.Print("rotation error: " .. tostring(res)) end
-            cd = ns.cdPick
-            if not s and ok then s = ns.ManaPotion() end -- nothing to cast: drink
+            if ok then pcall(ns.PvPExtras) end
+            cd = ns.extraPick or ns.cdPick
+            ns.cdExtra = ns.extraPick ~= nil
+        else
+            -- between fights: pet, food, travel aspect
+            local ok, res = pcall(ns.Helper)
+            if ok then s = res elseif ns.db.debug then ns.Print("helper error: " .. tostring(res)) end
+            helping = s ~= nil
         end
         if ns.db.trace and ns.TraceState and ns.HostileTarget() then
             local now = GetTime()
@@ -1111,8 +1343,8 @@ local function update(_, elapsed)
                     cd and (" +" .. (C_Spell.GetSpellName(cd) or cd)) or "", ok and state or ("err " .. tostring(state))))
             end
         end
-        if s ~= ns.suggestion or cd ~= ns.cdSuggestion then
-            ns.suggestion, ns.cdSuggestion = s, cd
+        if s ~= ns.suggestion or cd ~= ns.cdSuggestion or helping ~= ns.helping then
+            ns.suggestion, ns.cdSuggestion, ns.helping = s, cd, helping
             ns.ShowSuggestion(s)
         end
     end

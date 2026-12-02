@@ -29,6 +29,21 @@ local function frozen()
     return ns.DebuffUp(ns.N(FROST_NOVA)) or ns.DebuffUp("Frostbite")
 end
 
+local ICE_BLOCK = 11958
+
+--[[ Players (Forever PvP guides, 11/2026): Counterspell a cast, Ice Block under 20 %, Ice Barrier
+  up whenever a player is on you (it also stops pushback), Frost Nova a melee player next to you
+  and step away, Cone of Cold on one that isn't slowed. ]]
+local function pvp(close, onMe)
+    return first(
+        function() if ns.TargetCasting() then return R(COUNTERSPELL, true) end end,
+        function() if ns.LowHealth(20) then return R(ICE_BLOCK) end end,
+        function() if onMe ~= false and ns.RecentCasts(ns.N(ICE_BARRIER) or "", 30) == 0 then return R(ICE_BARRIER) end end,
+        function() if close and not frozen() then return R(FROST_NOVA) end end,
+        function() if close and not frozen() and not ns.DebuffUp(ns.N(CONE_OF_COLD)) then return R(CONE_OF_COLD) end end
+    )
+end
+
 local function rotation()
     local p = ns.PotionCheck(true); if p then return p end
     local fighting = ns.flag(UnitAffectingCombat("player"))
@@ -54,6 +69,10 @@ local function rotation()
             function() if ns.BuffMissing(ARCANE_INTELLECT) then return R(ARCANE_INTELLECT) end end
         )
         if r then return r end
+    end
+
+    if ns.PvP() then
+        local r = pvp(close, onMe); if r then return r end
     end
 
     return first(
@@ -101,6 +120,7 @@ function ns.InitClass()
     ns.selfBuffs["Molten Armor"] = 1800; ns.buffGroups["Molten Armor"] = "armor"
     ns.selfBuffs[n(ARCANE_INTELLECT) or "Arcane Intellect"] = 1800
     ns.durations[n(FROST_NOVA) or "Frost Nova"] = 8
+    ns.durations[n(CONE_OF_COLD) or "Cone of Cold"] = 8
     ns.rangeProbes = { FROSTBOLT, FIREBALL }
     ns.zoneText = { shoot = "In range" }
     ns.traceSpells = { FROSTBOLT, FIREBALL, FIRE_BLAST, "Ice Lance", PYROBLAST, FROST_NOVA }

@@ -18,6 +18,22 @@ local DEVOURING, SCREAM, FADE = 2944, 8122, 586
 local function up(s) return ns.DebuffUp(ns.N(s)) end
 local function shieldedRecently() return ns.RecentCasts(ns.N(PWS) or "", 15) > 0 end
 
+local SILENCE, FEAR_WARD = 15487, 6346
+
+--[[ Players (Forever PvP guides, 11/2026): Silence a cast, Power Word: Shield whenever a player is
+  on you, Psychic Scream a melee player next to you, Fear Ward up against Warlocks and Priests. ]]
+local function pvp()
+    local onMe = ns.TargetOnMe()
+    local close = ns.flag(ns.safe(CheckInteractDistance, "target", 3)) == true
+    local foe = ns.TargetClassFile()
+    return first(
+        function() if ns.TargetCasting() then return R(SILENCE, true) end end,
+        function() if onMe ~= false and not shieldedRecently() then return R(PWS) end end,
+        function() if close and ns.TargetMelee() ~= false then return R(SCREAM) end end,
+        function() if (foe == "WARLOCK" or foe == "PRIEST") and ns.BuffMissing(FEAR_WARD) then return R(FEAR_WARD) end end
+    )
+end
+
 local function rotation()
     local p = ns.PotionCheck(true); if p then return p end
     local fighting = ns.flag(UnitAffectingCombat("player"))
@@ -35,6 +51,10 @@ local function rotation()
             function() if ns.Known(SHADOWFORM) and ns.SelfBuff(SHADOWFORM) == false and ns.Form() == "" then return R(SHADOWFORM) end end
         )
         if r then return r end
+    end
+
+    if ns.PvP() then
+        local r = pvp(); if r then return r end
     end
 
     return first(
@@ -69,6 +89,7 @@ function ns.InitClass()
     local n, d = ns.N, ns.durations
     ns.selfBuffs[n(INNER_FIRE) or "Inner Fire"] = 600
     ns.selfBuffs[n(FORTITUDE) or "Power Word: Fortitude"] = 1800
+    ns.selfBuffs[n(FEAR_WARD) or "Fear Ward"] = 180
     d[n(SWP) or "Shadow Word: Pain"] = 18
     d[n(DEVOURING) or "Devouring Plague"] = 24
     d[n(VE) or "Vampiric Embrace"] = 60

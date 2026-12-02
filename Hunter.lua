@@ -10,6 +10,9 @@ local DISENGAGE, IMMOLATION_TRAP, EXPLOSIVE_TRAP = 781, 13795, 13813
 local SUMMON_HAWK, SNIPER_SHOT = 1293241, 1310687
 local VOLLEY, BESTIAL_WRATH, INTIMIDATION = 1510, 19574, 19577
 local ASPECT_HAWK, ASPECT_MONKEY, ASPECT_CHEETAH, ASPECT_PACK, ASPECT_BEAST, ASPECT_WILD = 13165, 13163, 5118, 13159, 13161, 20043
+local SCATTER_SHOT, FREEZING_TRAP, FROST_TRAP, VIPER_STING, DETERRENCE = 19503, 1499, 13809, 3034, 19263
+local SCORPID_STING, CALL_PET, REVIVE_PET, MEND_PET, FEED_PET = 3043, 883, 982, 136, 6991
+local TRACK_HUMANOIDS = 19883
 
 -- Serpent Sting is nature poison. Immunity is set per npc in the game, but these types almost
 -- always have it: mechanicals (no poison) and elementals (many are nature-immune). It can't be
@@ -18,6 +21,7 @@ local ASPECT_HAWK, ASPECT_MONKEY, ASPECT_CHEETAH, ASPECT_PACK, ASPECT_BEAST, ASP
 local NO_STING = { ["Mechanical"] = true, ["Механизм"] = true, ["Elemental"] = true, ["Элементаль"] = true }
 
 local function stingWorthIt()
+    if ns.TargetIsPlayer() then return true end
     local ctype = ns.TargetType()
     if ctype and NO_STING[ctype] then return false end
     -- the game hides what the mob is (combat inside an instance, target picked in combat):
@@ -71,6 +75,176 @@ end
 
 local first = ns.first
 
+-- a spell by its classic id, else by its English name (Forever has its own ids for some)
+local function sname(id, en)
+    local n = name(id)
+    if n and ns.known[n] then return n end
+    return en
+end
+
+-- the first of these that is ready, long cooldown or not (escapes belong on the main square)
+local function now(...)
+    for i = 1, select("#", ...) do
+        local ok, id = (select(i, ...))()
+        if ok then return id end
+    end
+end
+
+-- the target is held by your Scatter Shot or Freezing Trap: any damage frees it
+local HOLDS = { "Freezing Trap Effect", "Freezing Trap", "Wyvern Sting" }
+local function heldByMe()
+    if ns.DebuffUp(sname(SCATTER_SHOT, "Scatter Shot")) then return true end
+    if not (C_UnitAuras and C_UnitAuras.GetAuraDataBySpellName) then return false end
+    for _, n in ipairs(HOLDS) do
+        local aura = ns.safe(C_UnitAuras.GetAuraDataBySpellName, "target", n, "HARMFUL|PLAYER")
+        if aura ~= nil and not ns.isSecret(aura) then return true end
+    end
+    return false
+end
+
+--[[ Enemy players (Forever hunter PvP guides, 11/2026): all traps share one 30 s cooldown and go
+  at your feet; Scatter Shot (4 s disorient) then a trap peels a melee player, then step back to
+  shooting range; Concussive Shot keeps a chaser slowed; Viper Sting drains a caster's or healer's
+  mana, Scorpid Sting cuts a manaless fighter's hit chance (one sting of yours per target, Serpent
+  Sting only when the class is unknown); damage frees a target held by
+  Scatter Shot or Freezing Trap. Disengage only drops threat on Forever: no use against players.
+  Returns a spell, "hold" (don't hit the target) or nil (the normal rotation goes on). ]]
+local function pvp(zone, onMe)
+    if heldByMe() then return "hold" end
+    local close = zone == "melee" or zone == "dead"
+    local hp = ns.Percent("player")
+    local wing = sname(WING_CLIP, "Wing Clip")
+    if close then
+        return now(
+            -- about to die with a player on you: dodge and parry for a few seconds
+            function() if onMe ~= false and hp and hp < 40 then return ns.Ready(sname(DETERRENCE, "Deterrence")) end end,
+            function() if hasPet() then return ns.Ready(INTIMIDATION) end end,
+            function() return ns.Ready(sname(SCATTER_SHOT, "Scatter Shot"), true) end,
+            -- a trap at your feet: they stand in it. Frost Trap when more of them come along
+            function() if ns.EnemyCount(MULTI_SHOT) >= 2 then return ns.Ready(sname(FROST_TRAP, "Frost Trap")) end end,
+            function() return ns.Ready(sname(FREEZING_TRAP, "Freezing Trap")) end,
+            function() return ns.Ready(sname(FROST_TRAP, "Frost Trap")) end,
+            function() if not ns.DebuffUp(wing) then return ns.Ready(wing, true) end end
+        )
+    end
+    local melee = ns.TargetMelee()
+    local viper = sname(VIPER_STING, "Viper Sting")
+    local theirMana = ns.Percent("target", Enum.PowerType.Mana)
+    return now(
+        -- a healer or caster mid-cast: Scatter Shot stops the cast
+        function() if ns.TargetUsesMana() == true and ns.TargetCasting() == true then return ns.Ready(sname(SCATTER_SHOT, "Scatter Shot"), true) end end,
+        -- someone coming for you: keep them slowed
+        function()
+            if (onMe == true or melee == true) and not ns.DebuffUp(sname(CONCUSSIVE_SHOT, "Concussive Shot")) then
+                return ns.Ready(CONCUSSIVE_SHOT, true)
+            end
+        end,
+        -- drain a caster's or healer's mana
+        function()
+            if ns.TargetUsesMana() == true and (theirMana == nil or theirMana >= 10) and not ns.DebuffUp(viper) then
+                return ns.Ready(viper, true)
+            end
+        end,
+        -- no mana to drain (warriors, rogues, cat / bear druids): Scorpid Sting, they hit less often
+        function()
+            local scorpid = sname(SCORPID_STING, "Scorpid Sting")
+            if ns.TargetUsesMana() == false and not ns.DebuffUp(scorpid) then
+                return ns.Ready(scorpid, true)
+            end
+        end
+    )
+end
+
+---------------------------------------------------------------------------
+-- The pet between fights. A dead pet leaves no unit behind, so its death is remembered: seen
+-- dead, or gone with almost no health left. Revive Pet then, Call Pet otherwise.
+---------------------------------------------------------------------------
+local petHp
+local function watchPet()
+    if not ns.cdb then return end
+    if ns.flag(ns.safe(UnitExists, "pet")) == true then
+        local dead = ns.flag(ns.safe(UnitIsDead, "pet"))
+        if dead ~= nil then ns.cdb.petDead = dead end
+        petHp = ns.Percent("pet") or petHp
+    elseif petHp and petHp < 20 then
+        ns.cdb.petDead = true
+        petHp = nil
+    end
+end
+
+local function petHappy()
+    if not GetPetHappiness then return true end
+    local happiness = ns.num(ns.safe(GetPetHappiness))
+    return happiness == nil or happiness >= 3
+end
+
+-- is this tracking on? true / false / nil (the game doesn't say)
+local function trackingOn(spell)
+    local M = C_Minimap
+    if M and M.GetNumTrackingTypes and M.GetTrackingInfo then
+        for i = 1, ns.num(ns.safe(M.GetNumTrackingTypes)) or 0 do
+            local info, _, active = ns.safe(M.GetTrackingInfo, i)
+            if type(info) == "table" then
+                if info.name == spell then return info.active and true or false end
+            elseif info == spell then
+                return active and true or false
+            end
+        end
+    end
+    if GetTrackingTexture then
+        local tex = ns.safe(GetTrackingTexture)
+        if tex then return tex == C_Spell.GetSpellTexture(spell) end
+    end
+    return nil
+end
+
+-- in a battleground or arena: Track Humanoids shows the enemy players on the minimap
+local function pvpTracking()
+    local _, instance = IsInInstance()
+    if instance ~= "pvp" and instance ~= "arena" then return nil end
+    local track = sname(TRACK_HUMANOIDS, "Track Humanoids")
+    if not ns.known[track] or trackingOn(track) ~= false then return nil end
+    local ok, id = ns.Ready(track); if ok then return id end
+end
+
+-- the pet back, healed and fed (out of combat)
+local function petCare()
+    watchPet()
+    if (UnitLevel("player") or 1) >= 10 then
+        if ns.flag(ns.safe(UnitExists, "pet")) ~= true or ns.flag(ns.safe(UnitIsDead, "pet")) == true then
+            local revive = sname(REVIVE_PET, "Revive Pet")
+            local call = sname(CALL_PET, "Call Pet")
+            local okCall, callID = ns.Ready(call)
+            if ns.cdb.petDead or not okCall then
+                local ok, id = ns.Ready(revive); if ok then return id end
+            end
+            if okCall then return callID end
+        else
+            local php = ns.Percent("pet")
+            if php and php < 70 then
+                local ok, id = ns.Ready(sname(MEND_PET, "Mend Pet")); if ok then return id end
+            end
+            if not petHappy() then
+                local ok, id = ns.Ready(sname(FEED_PET, "Feed Pet")); if ok then return id end
+            end
+        end
+    end
+end
+
+-- what to do between fights: the pet first, then food / drink, then the travel aspect
+local function helper()
+    local track = pvpTracking(); if track then return track end
+    local pet = petCare(); if pet then return pet end
+    local rest = ns.RestHelp(); if rest then return rest end
+    -- running somewhere: Aspect of the Cheetah (alone only: Pack would daze the party when hit)
+    if ns.MovingFor(2) then
+        local cheetah = name(ASPECT_CHEETAH)
+        if cheetah and ns.known[cheetah] and not ns.PlayerBuff(cheetah) then
+            local ok, id = ns.Ready(ASPECT_CHEETAH); if ok then return id end
+        end
+    end
+end
+
 --[[ Priority, from the Forever leveling and spec guides (Maxroll, Mobalytics, Method, Icy Veins, 11/2026):
   Opener: Hunter's Mark (not on mobs that die fast), pet in, Serpent Sting (same), Aimed Shot (baseline
   at 20, hardest hit; shares its 6 s cooldown with Multi-Shot), Summon Hawk (keep 2 out; shares its
@@ -84,6 +258,13 @@ local function rotation()
     local mana = ns.Percent("player", Enum.PowerType.Mana)
     local fighting = ns.flag(UnitAffectingCombat("player"))
     local p = ns.PotionCheck(true, { ARCANE_SHOT, SERPENT_STING }); if p then return p end
+    watchPet()
+    -- an enemy targeted before the pull: the pet back first, eat / drink if low
+    if not fighting and ns.db.helper and not ns.Eating() then
+        local s = pvpTracking() or petCare() or ns.RestHelp(); if s then return s end
+    end
+    -- tracking dropped in a battleground fight (death, a new instance): on the second square
+    if fighting then ns.Extra(pvpTracking()) end
 
     local zone = ns.Zone()
     local tough = ns.TargetIsTough()
@@ -91,6 +272,7 @@ local function rotation()
     local melee = meleeSpec()
     local onMe = ns.TargetOnMe()
     local dry = noAmmo()
+    local player = ns.TargetIsPlayer() == true
 
     -- aspect: Monkey with nothing to shoot, Beast for melee weaving, Hawk for shooting
     if dry then
@@ -109,6 +291,22 @@ local function rotation()
         if hawk and ns.known[hawk] and not ns.PlayerBuff(hawk) and not (ns.known[falcon] and ns.PlayerBuff(falcon)) then
             local ok, id = ns.Ready(ASPECT_HAWK); if ok then return id end
         end
+    end
+
+    -- the pet is about to die: heal it (not with a player on you, you need the global cooldowns)
+    if hasPet() and not (player and onMe == true) then
+        local php = ns.Percent("pet")
+        if php and php < 30 and ns.Lives(30, 6) then
+            local ok, id = ns.Ready(sname(MEND_PET, "Mend Pet")); if ok then return id end
+        end
+    end
+
+    -- ===== enemy players: peel, slow, drain; nothing that frees a target you hold =====
+    if player then
+        local pick = pvp(zone, onMe)
+        -- held by your trap / Scatter Shot: nothing that hits it; a bandage if you need one
+        if pick == "hold" then return ns.Bandage(70) end
+        if pick then return pick end
     end
 
     -- ===== out of ammo: fight in melee (the arrow says "step closer" until you are there) =====
@@ -137,7 +335,7 @@ local function rotation()
             function() return ns.ReadyName("Strider Kick", true) end,
             function() if ns.known[lacerate] and lives and not ns.DebuffUp(lacerate) then return ns.ReadyName(lacerate, true) end end,
             function() if not melee and hasPet() and mobOnMe() and ns.Lives(30, 4) then return ns.Ready(INTIMIDATION) end end,
-            function() if not melee and onMe == true and petAlive() then return ns.Ready(DISENGAGE) end end,
+            function() if not melee and not player and onMe == true and petAlive() then return ns.Ready(DISENGAGE) end end,
             function() if lives then return ns.Ready(EXPLOSIVE_TRAP) end end,
             function() if lives then return ns.Ready(IMMOLATION_TRAP) end end,
             function() if not melee and onMe ~= false then return ns.Ready(WING_CLIP) end end,
@@ -164,15 +362,27 @@ local function rotation()
         function() if enemies >= 2 then return okMulti, multiID end end,
         -- marks and DoTs on mobs that will live
         function() if lives and not ns.DebuffUp(name(HUNTERS_MARK)) then return ns.Ready(HUNTERS_MARK, true) end end,
-        function() if manaOk and stingWorthIt() and lives and not ns.DebuffUp(name(SERPENT_STING)) then return ns.Ready(SERPENT_STING, true) end end,
+        -- one sting of yours per target: not over your Viper Sting
+        function()
+            if manaOk and stingWorthIt() and lives and not ns.DebuffUp(name(SERPENT_STING))
+                and not ns.DebuffUp(sname(VIPER_STING, "Viper Sting"))
+                and not ns.DebuffUp(sname(SCORPID_STING, "Scorpid Sting")) then
+                return ns.Ready(SERPENT_STING, true)
+            end
+        end,
         -- cooldowns on elites and players
         -- long cooldowns: bosses and elites that take a while, not dungeon trash
-        function() if ns.BigFight() and hasPet() then return ns.Ready(BESTIAL_WRATH) end end,
-        function() if ns.BigFight() then return ns.Ready(RAPID_FIRE) end end,
+        function() if (ns.BigFight() or player) and hasPet() then return ns.Ready(BESTIAL_WRATH) end end,
+        function() if ns.BigFight() or player then return ns.Ready(RAPID_FIRE) end end,
         -- dying mob: an instant Arcane Shot, not a 2 s cast
         function() if not lives then return ns.Ready(ARCANE_SHOT, true) end end,
         -- Aimed Shot: hardest hit (Multi-Shot instead when it hits more)
-        function() if okAimed and (not okMulti or dps(AIMED_SHOT, 1) >= dps(MULTI_SHOT, enemies)) then return okAimed, aimedID end end,
+        -- (not with a player on you: the cast gets pushed back and you can't move)
+        function()
+            if okAimed and not (player and onMe == true) and (not okMulti or dps(AIMED_SHOT, 1) >= dps(MULTI_SHOT, enemies)) then
+                return okAimed, aimedID
+            end
+        end,
         function() if tough then return ns.Ready(SNIPER_SHOT, true) end end,
         -- Summon Hawk (keep 2 out on mobs that live) or Arcane Shot (same cooldown)
         function() if hawks < 2 and lives and manaOk then return ns.Ready(SUMMON_HAWK, true) end end,
@@ -198,6 +408,8 @@ function ns.TraceExtra()
     out[#out + 1] = "wing=" .. tostring(wc and ns.InRange(wc))
     out[#out + 1] = "stingUp=" .. tostring(ns.DebuffUp(name(SERPENT_STING)))
     out[#out + 1] = "hawkUp=" .. tostring(ns.PlayerBuff(name(ASPECT_HAWK)))
+    out[#out + 1] = ("pvp=%s mana=%s melee=%s class=%s held=%s"):format(tostring(ns.TargetIsPlayer()),
+        tostring(ns.TargetUsesMana()), tostring(ns.TargetMelee()), tostring(ns.TargetClassFile()), tostring(heldByMe()))
     out[#out + 1] = ns.TargetTypeTrace()
     return table.concat(out, " ")
 end
@@ -251,9 +463,16 @@ function ns.InitClass()
     if mark then ns.durations[mark] = 120 end
     local sting = name(SERPENT_STING)
     if sting then ns.durations[sting] = 15 end
+    -- remembered from the cast when the game hides the target's auras (battlegrounds)
+    ns.durations[sname(VIPER_STING, "Viper Sting")] = 8
+    ns.durations[sname(WING_CLIP, "Wing Clip")] = 10
+    ns.durations[sname(CONCUSSIVE_SHOT, "Concussive Shot")] = 4
+    ns.durations[sname(SCATTER_SHOT, "Scatter Shot")] = 4
+    ns.durations[sname(SCORPID_STING, "Scorpid Sting")] = 20
     ns.zoneUseful = true
     ns.aoeRange = MULTI_SHOT -- enemies counted within shooting range
     ns.traceSpells = { HUNTERS_MARK, SERPENT_STING, ARCANE_SHOT, MULTI_SHOT, AIMED_SHOT, RAPTOR_STRIKE, 1259705 } -- + Read Leyline
     ns.idleSpell = AUTO_SHOT
     ns.rotation = rotation
+    ns.classHelper = helper
 end

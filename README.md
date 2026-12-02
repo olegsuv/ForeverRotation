@@ -1,4 +1,4 @@
-# Forever Rotation
+# Forever Rotation: Max DPS PvE & PvP
 
 ![Forever Rotation](media/logo.png)
 
@@ -21,7 +21,13 @@ Small helper for **WoW Forever** (Interface 16001):
 
   Mana / healing potions and self-heal spells when you're low. Hunter and Warlock have been played
   with the addon; reports for the other classes are very welcome (`/frot trace` logs decisions).
-- Long cooldowns on a second square with an orange frame, so they never hide the next spell.
+- **PvP**: against players the priorities change for every class: interrupts, slows, traps and
+  fears, defensive cooldowns when you are low, Viper / Scorpid Sting for hunters, racials. Nothing
+  is suggested that would free a target your trap or Scatter Shot holds.
+- **Between fights**: call, revive, heal and feed the pet, a bandage and the best food / drink you
+  carry when you are low, Aspect of the Cheetah when you run, Track Humanoids in battlegrounds.
+- A second square: long cooldowns (orange frame), and what to press alongside the main spell
+  (green frame): healthstone, potions, Read Leyline, racials.
 - No Serpent Sting on mechanicals and elementals, nor on targets the game hides.
 - Read Leyline (Skyborne) before potions when mana or health runs low.
 - In a dungeon, when you are the group's top damage on a boss (numbers from Details!): a small
@@ -48,7 +54,7 @@ is not added for casters.
 
 ## Commands
 
-`/frot` – settings window (also the minimap button and the addons menu)
+`/frot` – settings in Options > AddOns (also the minimap button and the addons menu)
 `/frot labels | glow | icon | potions` – toggle features
 `/frot unlock` / `/frot lock` – move the icon
 `/frot scale 1.2` – icon size

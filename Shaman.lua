@@ -9,6 +9,7 @@ local LIGHTNING_BOLT, EARTH_SHOCK, FLAME_SHOCK, FROST_SHOCK, LIGHTNING_SHIELD = 
 local ROCKBITER, FLAMETONGUE, WINDFURY, FROSTBRAND = 8017, 8024, 8232, 8033
 local SEARING_TOTEM, MAGMA_TOTEM, FIRE_NOVA_TOTEM, STRENGTH_TOTEM = 3599, 8190, 1535, 8075
 local HEALING_WAVE, LESSER_HW, CHAIN_LIGHTNING, STORMSTRIKE, ELEMENTAL_MASTERY = 331, 8004, 421, 17364, 16166
+local EARTHBIND, GROUNDING, TREMOR = 2484, 8177, 8143
 
 --[[ Priority, from the Forever shaman guides (Maxroll, Mobalytics, Wowhead, 11/2026):
   Enhancement leveling: weapon imbue (Windfury > Flametongue > Rockbiter) and Lightning Shield up,
@@ -47,7 +48,17 @@ local function rotation()
         )
     end
 
+    -- players (Forever PvP guides, 11/2026): Earth Shock a cast, Grounding Totem when it is down,
+    -- Tremor Totem against Warlocks and Priests (fear), Earthbind Totem with a melee player on you,
+    -- Frost Shock on one that runs
+    local player = ns.PvP()
+    local foe = player and ns.TargetClassFile()
     return first(
+        function() if player and ns.TargetCasting() then return R(EARTH_SHOCK, true) end end,
+        function() if player and ns.TargetCasting() and not totemOut(GROUNDING, 45) then return R(GROUNDING) end end,
+        function() if (foe == "WARLOCK" or foe == "PRIEST") and not totemOut(TREMOR, 120) then return R(TREMOR) end end,
+        function() if player and melee == true and ns.TargetMelee() == true and not totemOut(EARTHBIND, 45) then return R(EARTHBIND) end end,
+        function() if player and melee == false and not ns.DebuffUp(ns.N(FROST_SHOCK)) then return R(FROST_SHOCK, true) end end,
         function() if ns.LowHealth() then return R(LESSER_HW) end end,
         function() if ns.LowHealth() then return R(HEALING_WAVE) end end,
         function() if ns.TargetCasting() then return R("Wind Shear", true) end end,
@@ -78,6 +89,7 @@ function ns.InitClass()
     local n, d = ns.N, ns.durations
     ns.selfBuffs[n(LIGHTNING_SHIELD) or "Lightning Shield"] = 600
     d[n(FLAME_SHOCK) or "Flame Shock"] = 12
+    d[n(FROST_SHOCK) or "Frost Shock"] = 8
     ns.meleeProbes = MELEE
     ns.rangeProbes = { LIGHTNING_BOLT, EARTH_SHOCK }
     ns.zoneText = { shoot = "In range" }

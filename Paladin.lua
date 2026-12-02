@@ -62,7 +62,12 @@ local function rotation()
         local ok, id = R(MIGHT); if ok then return id end
     end
 
+    -- players (Forever PvP guides, 11/2026): Divine Shield under 20 % and heal behind it, Hammer
+    -- of Justice a cast or the player on you when you need a heal
+    local player = ns.PvP()
     return first(
+        function() if player and ns.LowHealth(20) then return R(DIVINE_SHIELD) end end,
+        function() if player and ns.LowHealth(40) and ns.TargetOnMe() ~= false then return R(HOJ, true) end end,
         -- it goes wrong
         function() if fighting and ns.LowHealth(15) then return R(DIVINE_SHIELD) end end,
         function() if fighting and ns.LowHealth(15) then return R(LAY_ON_HANDS) end end,

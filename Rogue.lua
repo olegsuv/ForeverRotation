@@ -9,6 +9,24 @@ local SINISTER, EVISCERATE, BACKSTAB, SND, KICK, RUPTURE = 1752, 2098, 53, 5171,
 local EXPOSE, AMBUSH, CHEAP_SHOT, GARROTE, RIPOSTE = 8647, 8676, 1833, 703, 14251
 local ADRENALINE, FLURRY, COLD_BLOOD, HEMO, GHOSTLY = 13750, 13877, 14177, 16511, 14278
 local EVASION, KIDNEY = 5277, 408
+local GOUGE, VANISH = 1776, 1856
+
+--[[ Players (Forever PvP guides, 11/2026): Kick a cast, Gouge it when Kick is down, Kidney Shot
+  at 4+ points once Cheap Shot has worn off (the stuns share diminishing returns), Evasion when a
+  player hits you under 60 %, Vanish under 25 %. ]]
+local function pvp(cp)
+    local onMe = ns.TargetOnMe()
+    local casting = ns.TargetCasting()
+    return first(
+        function() if casting then return R(KICK, true) end end,
+        function() if casting then return R(GOUGE, true) end end,
+        function() if ns.LowHealth(25) then return R(VANISH) end end,
+        function() if ns.LowHealth(60) and onMe ~= false then return R(EVASION) end end,
+        function()
+            if cp >= 4 and ns.RecentCasts(ns.N(CHEAP_SHOT) or "Cheap Shot", 4) == 0 then return R(KIDNEY, true) end
+        end
+    )
+end
 
 --[[ Priority, from the Forever rogue guides (Maxroll, Mobalytics, Icy Veins, 11/2026), Combat leveling:
   Stealth opener: Ambush (dagger) / Cheap Shot / Garrote. Keep Slice and Dice up, Shank (new in
@@ -37,6 +55,10 @@ local function rotation()
             function() return R(CHEAP_SHOT, true) end,
             function() return R(SINISTER, true) end
         )
+    end
+
+    if ns.PvP() then
+        local s = pvp(cp); if s then return s end
     end
 
     local sndUp = ns.SelfBuff(SND)

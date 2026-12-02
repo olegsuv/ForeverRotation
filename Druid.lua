@@ -9,6 +9,7 @@ local WRATH, MOONFIRE, REJUV, HEALING_TOUCH, REGROWTH, MOTW, THORNS = 5176, 8921
 local STARFIRE, INSECT_SWARM, FAERIE_FIRE, FF_FERAL, BEAR, CAT = 2912, 5570, 770, 16857, 5487, 768
 local CLAW, RAKE, RIP, SHRED, BITE, MAUL, SWIPE, DEMO_ROAR, ENRAGE = 1082, 1822, 1079, 5221, 22568, 6807, 779, 99, 5229
 local MOONKIN, HURRICANE, RAVAGE, POUNCE, PROWL, BASH = 24858, 16914, 6785, 9005, 5215, 5211
+local ROOTS, BARKSKIN, SWIFTNESS = 339, 22812, 17116
 
 --[[ Priority, from the Forever druid guides (Maxroll, Mobalytics, Wowhead, 11/2026):
   Cat (Feral leveling): Faerie Fire (Feral) up (free in cat), Rake (24) on mobs that live 9+ s,
@@ -68,7 +69,15 @@ local function caster()
     local lives = ns.Lives(35, 8)
     local tough = ns.TargetIsTough()
     local enemies = ns.EnemyCount()
+    -- players: Entangling Roots on a melee player close by (then step away), Nature's Swiftness
+    -- (off the global cooldown, on the second square) for an instant Healing Touch when low
+    local player = ns.PvP()
+    local close = ns.flag(ns.safe(CheckInteractDistance, "target", 3)) == true
+    if player and ns.LowHealth(35) then
+        local ok, id = R(SWIFTNESS); if ok then ns.Extra(id) end
+    end
     return first(
+        function() if player and close and ns.TargetMelee() ~= false and not up(ROOTS) then return R(ROOTS, true) end end,
         function() if ns.ManaShort(20, WRATH) then return R("Innervate") end end,
         function() if ns.LowHealth() then return R(REGROWTH) end end,
         function() if ns.LowHealth() then return R(HEALING_TOUCH) end end,
@@ -95,6 +104,10 @@ local function rotation()
         )
         if r then return r end
     end
+    -- Barkskin works in every form: a player on you and you are under 60 %
+    if ns.PvP() and ns.LowHealth(60) and ns.TargetOnMe() ~= false then
+        local ok, id = R(BARKSKIN); if ok then return id end
+    end
     if form and form == ns.N(CAT) then return cat() end
     if form and (form == ns.N(BEAR) or form == "Dire Bear Form") then return bear() end
     if inCaster then return caster() end
@@ -119,6 +132,7 @@ function ns.InitClass()
     d[n(FF_FERAL) or "Faerie Fire (Feral)"] = 40
     d[n(FAERIE_FIRE) or "Faerie Fire"] = 40
     d[n(DEMO_ROAR) or "Demoralizing Roar"] = 30
+    d[n(ROOTS) or "Entangling Roots"] = 12
     ns.meleeProbes = { CLAW, MAUL, RAKE }
     ns.rangeProbes = { WRATH, MOONFIRE }
     ns.zoneText = { shoot = "In range" }
