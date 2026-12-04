@@ -1,3 +1,11 @@
+## 0.11.3
+
+- The squares have no frame (they are not buttons). On the action bars the next spell gets the green frame and the second square's pick (a potion, the Mark, Read Leyline, a long cooldown) an orange one.
+- Read Leyline no longer asks for a near-full bar: with the numbers hidden it waits for health or mana still ticking up 20 s after a fight (a tenth or more was missing), the low-health signals, a spell short of mana, or a hit in the last 5 s of a fight.
+- No bandage or meal just because health is still ticking up after a fight: with the numbers hidden only the game's health pulse (Options > Accessibility > Audio Assist > Pulse Your Health, at the percent you pick) or the red low-health warning count as "low". The settings page says so.
+- Hunter: the pet's health is secret on Forever too, so Mend Pet between fights goes by its health still ticking up a few seconds after the fight.
+- Items on the square (bandage, potion, healthstone, trinket) are told apart by the item, not by their "use" spell: on Forever many items share one, so the square could show a potion while the bandage glowed.
+
 ## 0.11.2
 
 - Your own health and mana are secret on Forever (everywhere, in and out of combat), so the percent-based rules never fired (no potion, bandage, Deterrence, racial, food). The addon now reads what the game lets through: the red low-health vignette (under a third) and the Audio Assist health pulse (Options > Accessibility > Audio Assist > Pulse Your Health: its threshold is yours to pick) stand for "low", health and mana still ticking up stand for "not full" (Read Leyline, food and drink), the basic spells' "no mana" for the mana potion. `/frot probe` shows what your client answers.

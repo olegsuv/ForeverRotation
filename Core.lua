@@ -105,12 +105,16 @@ end
 --  * "no mana" from the basic spells (manaShort below).
 ---------------------------------------------------------------------------
 local lastHealthTick, lastManaTick, hurtSince, manaSince = 0, 0, nil, nil
+local lastPetTick, petSince = 0, nil
 local signals = CreateFrame("Frame")
-pcall(signals.RegisterUnitEvent, signals, "UNIT_HEALTH", "player")
+pcall(signals.RegisterUnitEvent, signals, "UNIT_HEALTH", "player", "pet")
 pcall(signals.RegisterUnitEvent, signals, "UNIT_POWER_UPDATE", "player")
-signals:SetScript("OnEvent", function(_, event, _, power)
+signals:SetScript("OnEvent", function(_, event, unit, power)
     local now = GetTime()
-    if event == "UNIT_HEALTH" then
+    if event == "UNIT_HEALTH" and unit == "pet" then
+        if now - lastPetTick > 3.5 then petSince = now end
+        lastPetTick = now
+    elseif event == "UNIT_HEALTH" then
         if now - lastHealthTick > 3.5 then hurtSince = now end
         lastHealthTick = now
     elseif power == nil or power == "MANA" then
@@ -125,6 +129,11 @@ function ns.ManaMoved(secs) return GetTime() - lastManaTick < (secs or 3.5) end
 -- how long the health / mana ticks have been going on without a gap (0 when they stopped)
 function ns.HurtFor() return ns.HurtRecently() and hurtSince and GetTime() - hurtSince or 0 end
 function ns.ManaMovedFor() return ns.ManaMoved() and manaSince and GetTime() - manaSince or 0 end
+-- the pet's health (secret as well) has been ticking for this long
+function ns.PetHurtFor()
+    if GetTime() - lastPetTick >= 3.5 then return 0 end
+    return petSince and GetTime() - petSince or 0
+end
 
 -- the game's red vignette: on under 35 % health. nil when the client has no such frame, the
 -- warning is turned off (doNotFlashLowHealthWarning), a full-screen panel is open (it pulses
@@ -172,8 +181,12 @@ function ns.PulseLow() return pulseLow end
 
 -- one coarse signal: low under its threshold -> what it says about pct
 local function coarse(low, thr, pct)
-    if low then return pct >= thr - 10 and true or nil end -- near enough for a 30 % rule on a 35 % signal
-    return pct <= thr and false or nil
+    if low then
+        if pct >= thr - 10 then return true end -- near enough for a 30 % rule on a 35 % signal
+        return nil
+    end
+    if pct <= thr then return false end
+    return nil
 end
 
 -- are you under pct health? By the number when the game gives it; else by the pulse, then the
@@ -356,6 +369,7 @@ end
 -- base cooldown in seconds (0 when none / unknown), cached
 local baseCD = {}
 function ns.BaseCooldown(id)
+    if ns.ItemOf(id) then return 0 end
     local v = baseCD[id]
     if v == nil then
         local ms = GetSpellBaseCooldown and ns.num(ns.safe(GetSpellBaseCooldown, id))
@@ -939,18 +953,25 @@ local function manaShort()
 end
 
 -- health or mana not full (Read Leyline is free: on cooldown whenever something is missing)
+-- With the numbers hidden: in a fight, hit in the last 5 s; between fights, health or mana
+-- still ticking up 20 s after the fight (a tenth or more was missing), the pulse / vignette,
+-- or a spell short of mana. Not a scratch that heals itself in a moment.
 local function lacking()
     if ns.usesMana == nil then ns.usesMana = ns.num(ns.safe(UnitPowerType, "player")) == 0 end
     local hp = ns.Percent("player")
     if hp then
         if hp < 90 then return true end
-    elseif ns.HurtRecently() then
-        return true
+    else
+        local fighting = ns.flag(UnitAffectingCombat("player"))
+        if fighting and ns.HurtRecently(5) then return true end
+        if not fighting and ns.HurtFor() >= 20 then return true end
+        if ns.Below(90) == true then return true end
     end
     if ns.usesMana then
         local mana = ns.Percent("player", Enum.PowerType.Mana)
         if mana then return mana < 90 end
-        return manaShort() or ns.ManaMoved()
+        if manaShort() then return true end
+        return ns.ManaMovedFor() >= 20
     end
     return false
 end
@@ -1029,7 +1050,7 @@ function ns.ControlLost()
 end
 
 -- an equipped trinket whose name matches (Insignia of the Alliance / Horde: breaks stuns and
--- roots), off cooldown -> its use-spellID, itemID
+-- roots), off cooldown -> its key (-itemID), itemID
 local TRINKET_SLOTS = { 13, 14 }
 function ns.ReadyTrinket(...)
     for _, slot in ipairs(TRINKET_SLOTS) do
@@ -1041,11 +1062,8 @@ function ns.ReadyTrinket(...)
                     local start, duration = ns.safe(GetInventoryItemCooldown, "player", slot)
                     start, duration = ns.num(start), ns.num(duration)
                     if start and (start == 0 or start + (duration or 0) <= GetTime()) then
-                        local _, spellID = ns.safe(C_Item.GetItemSpell, itemID)
-                        if spellID then
-                            ns.itemSpells[spellID] = itemID
-                            return spellID, itemID
-                        end
+                        ns.itemSpells[-itemID] = itemID
+                        return -itemID, itemID
                     end
                 end
             end
@@ -1160,11 +1178,12 @@ function ns.RestHelp()
     local lowHp = hp and hp < (ns.db.restHealth or 60)
     local lowMana = mana and mana < (ns.db.restMana or 50)
     if hp == nil then
-        -- hidden: the vignette, or health still ticking up 15 s after the fight (about a tenth lost)
-        lowHp = ns.Below(ns.db.restHealth or 60) == true or ns.HurtFor() >= 15
+        -- hidden: only the pulse or the vignette say "low"; the ticks only say "not full",
+        -- which is no reason for a bandage or a meal
+        lowHp = ns.Below(ns.db.restHealth or 60) == true
     end
     if mana == nil and ns.usesMana then
-        lowMana = manaShort() or ns.ManaMovedFor() >= 15
+        lowMana = manaShort()
     end
     if not (lowHp or lowMana) then return nil end
     if lowHp then
@@ -1480,18 +1499,31 @@ if hooksecurefunc and StaticPopup_Show then
     end)
 end
 
-ns.itemSpells = {} -- use-spellID -> itemID of the potions the rotation suggested
+-- An item on the square is suggested as -itemID: on Forever many items share one "use"
+-- spell, so the spell can't tell a bandage from a potion (the glow lit the wrong button and the
+-- square showed the wrong icon). itemSpells maps that key to the item for the icon and the
+-- "Use" caption.
+ns.itemSpells = {} -- -itemID -> itemID of the items the rotation suggested
 
--- first item from the list you carry that is off cooldown -> its use-spellID, itemID
+function ns.ItemOf(id)
+    return type(id) == "number" and id < 0 and -id or nil
+end
+
+-- the name of a suggestion, spell or item (for the trace)
+function ns.SuggestionName(id)
+    if not id then return nil end
+    local itemID = ns.ItemOf(id)
+    if itemID then return ns.safe(C_Item.GetItemNameByID, itemID) or ("item " .. itemID) end
+    return C_Spell.GetSpellName(id)
+end
+
+-- first item from the list you carry that is off cooldown -> its key (-itemID), itemID
 function ns.ReadyItem(list)
     for _, itemID in ipairs(list) do
         local count = ns.num(ns.safe(C_Item.GetItemCount, itemID))
         if count and count > 0 and itemReady(itemID) then
-            local _, spellID = ns.safe(C_Item.GetItemSpell, itemID)
-            if spellID then
-                ns.itemSpells[spellID] = itemID -- the square says "Use" and shows the item's icon
-                return spellID, itemID
-            end
+            ns.itemSpells[-itemID] = itemID -- the square says "Use" and shows the item's icon
+            return -itemID, itemID
         end
     end
 end
@@ -1544,8 +1576,8 @@ local function update(_, elapsed)
         end
         if ns.db.trace and helping and (s ~= ns.suggestion or cd ~= ns.cdSuggestion) then
             local myHp, myMana = ns.Percent("player"), ns.Percent("player", Enum.PowerType.Mana)
-            ns.Trace(("helper: %s%s | me=%s/%s moving=%s"):format(s and C_Spell.GetSpellName(s) or "-",
-                cd and (" +" .. (C_Spell.GetSpellName(cd) or cd)) or "",
+            ns.Trace(("helper: %s%s | me=%s/%s moving=%s"):format(s and ns.SuggestionName(s) or "-",
+                cd and (" +" .. (ns.SuggestionName(cd) or cd)) or "",
                 myHp and ("%d"):format(myHp) or "?", myMana and ("%d"):format(myMana) or "?", tostring(ns.Moving())))
         end
         if ns.db.trace and ns.TraceState and ns.HostileTarget() then
@@ -1554,8 +1586,8 @@ local function update(_, elapsed)
             if s ~= ns.suggestion or cd ~= ns.cdSuggestion or (fighting and now - (ns.lastTrace or 0) > 1) then
                 ns.lastTrace = now
                 local ok, state = pcall(ns.TraceState)
-                ns.Trace(("%s%s | %s"):format(s and C_Spell.GetSpellName(s) or "-",
-                    cd and (" +" .. (C_Spell.GetSpellName(cd) or cd)) or "", ok and state or ("err " .. tostring(state))))
+                ns.Trace(("%s%s | %s"):format(s and ns.SuggestionName(s) or "-",
+                    cd and (" +" .. (ns.SuggestionName(cd) or cd)) or "", ok and state or ("err " .. tostring(state))))
             end
         end
         if cd ~= nil and cd == s then cd = nil; ns.cdExtra = false end -- never the same spell twice
@@ -1682,8 +1714,8 @@ function ns.Probe()
     }
     local _, instance = IsInInstance()
     lines[#lines + 1] = ("instance=%s plates=%d"):format(tostring(instance), ns.HostilePlates())
-    lines[#lines + 1] = ("ticks: hurt=%s(%.0fs) mana=%s(%.0fs)"):format(tostring(ns.HurtRecently()), ns.HurtFor(),
-        tostring(ns.ManaMoved()), ns.ManaMovedFor())
+    lines[#lines + 1] = ("ticks: hurt=%s(%.0fs) mana=%s(%.0fs) pet=%.0fs"):format(tostring(ns.HurtRecently()), ns.HurtFor(),
+        tostring(ns.ManaMoved()), ns.ManaMovedFor(), ns.PetHurtFor())
     local f = LowHealthFrame
     lines[#lines + 1] = "vignette=" .. tostring(ns.Vignette()) .. " frame=" .. tostring(f ~= nil)
         .. (f and (" shown=" .. probeValue(f.IsShown, f) .. " alpha=" .. probeValue(f.GetAlpha, f)) or "")

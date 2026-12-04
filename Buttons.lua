@@ -28,6 +28,14 @@ local function spellOf(b)
     end
 end
 
+-- the item on a button, when it holds one
+local function itemOf(b)
+    local slot = slotOf(b)
+    if not slot then return nil end
+    local kind, id = GetActionInfo(slot)
+    if kind == "item" then return id end
+end
+
 -- an action button holding this spell is lit as active (aspects, auto shot...)
 function ns.ButtonActive(name)
     for _, b in ipairs(buttons) do
@@ -55,11 +63,15 @@ function ns.ButtonGlow(name)
     return false
 end
 
+-- green frame: the next spell; orange frame: the second square's pick (a potion, the Mark...)
+local GREEN, ORANGE = { 0.2, 1, 0.3 }, { 1, 0.6, 0.1 }
+
 local function makeGlow(b)
     local g = CreateFrame("Frame", nil, b)
     g:SetPoint("TOPLEFT", -2, 2)
     g:SetPoint("BOTTOMRIGHT", 2, -2)
     g:SetFrameLevel(b:GetFrameLevel() + 5)
+    g.edges = {}
     local function edge(p1, p2, w, h)
         local t = g:CreateTexture(nil, "OVERLAY")
         t:SetColorTexture(0.2, 1, 0.3, 1)
@@ -67,6 +79,7 @@ local function makeGlow(b)
         t:SetPoint(p2)
         if w then t:SetWidth(w) end
         if h then t:SetHeight(h) end
+        g.edges[#g.edges + 1] = t
     end
     edge("TOPLEFT", "TOPRIGHT", nil, 3)
     edge("BOTTOMLEFT", "BOTTOMRIGHT", nil, 3)
@@ -79,6 +92,11 @@ local function makeGlow(b)
     a:SetToAlpha(0.35)
     a:SetDuration(0.45)
     g.anim = ag
+    function g:SetColor(c)
+        if self.color == c then return end
+        self.color = c
+        for _, t in ipairs(self.edges) do t:SetColorTexture(c[1], c[2], c[3], 1) end
+    end
     g:Hide()
     return g
 end
@@ -140,17 +158,25 @@ end
 
 -- also returns the key and the texture of the first such button (the button shows the
 -- potion's item icon, Auto Shot's weapon icon...), nil when none holds it
+-- a spell is matched by name (any rank), an item (suggested as -itemID) by the item itself
+local function holds(b, id, name, itemID)
+    if itemID then return itemOf(b) == itemID end
+    if not name then return false end
+    local sid = spellOf(b)
+    local n = sid and C_Spell.GetSpellName(sid)
+    return n ~= nil and n == name
+end
+
 local function glowButtons(spellID, noGlow, cdID)
-    local name = spellID and C_Spell.GetSpellName(spellID)
-    local cdName = cdID and C_Spell.GetSpellName(cdID)
+    local item, cdItem = ns.ItemOf(spellID), ns.ItemOf(cdID)
+    local name = spellID and not item and C_Spell.GetSpellName(spellID)
+    local cdName = cdID and not cdItem and C_Spell.GetSpellName(cdID)
     local key, tex, cdKey, cdTex
     for _, b in ipairs(buttons) do
         local match, cdMatch = false, false
-        if (name or cdName) and b:IsVisible() then
-            local id = spellOf(b)
-            local n = id and C_Spell.GetSpellName(id)
-            match = n ~= nil and n == name
-            cdMatch = n ~= nil and n == cdName
+        if (name or cdName or item or cdItem) and b:IsVisible() then
+            match = holds(b, spellID, name, item)
+            cdMatch = holds(b, cdID, cdName, cdItem)
             if match and not tex then
                 key = hotkeyOf(b)
                 local slot = slotOf(b)
@@ -163,6 +189,7 @@ local function glowButtons(spellID, noGlow, cdID)
             end
         end
         local on = ns.db.glow and ((match and not noGlow) or cdMatch)
+        if on then b.frGlow:SetColor((match and not noGlow) and GREEN or ORANGE) end
         if on and not b.frGlow:IsShown() then
             b.frGlow:Show(); b.frGlow.anim:Play()
         elseif not on and b.frGlow:IsShown() then
@@ -212,7 +239,7 @@ local PLACEHOLDER = "Interface\\AddOns\\ForeverRotation\\media\\icon"
 local MOVERS = { 100, 20252, 16979, 36554, 781 } -- Charge, Intercept, Feral Charge, Shadowstep, Disengage
 
 local function isMover(spellID)
-    local n = spellID and C_Spell.GetSpellName(spellID)
+    local n = spellID and not ns.ItemOf(spellID) and C_Spell.GetSpellName(spellID)
     if not n then return false end
     for _, id in ipairs(MOVERS) do
         if C_Spell.GetSpellName(id) == n then return true end
@@ -246,7 +273,7 @@ function ns.InitIcon()
         ns.db.iconPos = { p, rp, x, y }
     end)
     icon:SetBackdrop({ edgeFile = "Interface\\Buttons\\WHITE8X8", edgeSize = 1 })
-    icon:SetBackdropBorderColor(0, 0, 0, 1)
+    icon:SetBackdropBorderColor(0, 0, 0, 0)
     icon.tex = icon:CreateTexture(nil, "ARTWORK")
     icon.tex:SetPoint("TOPLEFT", 1, -1)
     icon.tex:SetPoint("BOTTOMRIGHT", -1, 1)
@@ -278,14 +305,15 @@ function ns.InitIcon()
     end)
     icon:Hide()
 
-    -- second square, right of the first: a long cooldown that is due (orange frame), or something
-    -- to press alongside the first: a potion, a healthstone, Read Leyline (green frame)
+    -- second square, right of the first: a long cooldown that is due, or something to press
+    -- alongside the first: a potion, a healthstone, Read Leyline. No frame on either square
+    -- (they are not buttons); the frames are on the action bars
     local cd = CreateFrame("Frame", "ForeverRotationCooldownIcon", UIParent, "BackdropTemplate")
     cd:SetSize(40, 40)
     cd:SetFrameStrata("MEDIUM")
     cd:SetPoint("LEFT", icon, "RIGHT", 4, 0)
     cd:SetBackdrop({ edgeFile = "Interface\\Buttons\\WHITE8X8", edgeSize = 2 })
-    cd:SetBackdropBorderColor(1, 0.55, 0.1, 1)
+    cd:SetBackdropBorderColor(0, 0, 0, 0)
     cd.tex = cd:CreateTexture(nil, "ARTWORK")
     cd.tex:SetPoint("TOPLEFT", 2, -2)
     cd.tex:SetPoint("BOTTOMRIGHT", -2, 2)
@@ -365,15 +393,16 @@ local function suggestionTexture(spellID)
         local tex = ns.safe(C_Item.GetItemIconByID, itemID)
         if tex then return tex end
     end
+    if ns.ItemOf(spellID) then return 134400 end
     return C_Spell.GetSpellTexture(spellID) or 134400
 end
 
--- green frame while the free square can be dragged, black otherwise
+-- green frame while the free square can be dragged, none otherwise
 local function borderColor()
     if not ns.db.locked and ns.db.iconMode ~= "center" then
         icon:SetBackdropBorderColor(0.2, 1, 0.3, 1)
     else
-        icon:SetBackdropBorderColor(0, 0, 0, 1)
+        icon:SetBackdropBorderColor(0, 0, 0, 0)
     end
 end
 
@@ -396,7 +425,7 @@ function ns.ShowSuggestion(spellID)
     local move = live and ns.move or nil
     local show = live or (ns.helping and spellID ~= nil) -- between fights: the helper's pick
     -- Auto Shot already shooting: show it, but don't make it glow (a press would stop it)
-    local name = spellID and C_Spell.GetSpellName(spellID)
+    local name = spellID and not ns.ItemOf(spellID) and C_Spell.GetSpellName(spellID)
     local idle = name and ns.idleSpell and name == C_Spell.GetSpellName(ns.idleSpell) and ns.ButtonActive(name)
     local cdID = (live or ns.helping) and ns.cdSuggestion or nil
     local key, btnTex, cdKey, cdTex = glowButtons((show and not move) and spellID or nil, idle, cdID)
@@ -404,7 +433,6 @@ function ns.ShowSuggestion(spellID)
     if cdID and ns.db.icon then
         icon.cd:SetScale(ns.db.iconScale or 1)
         icon.cd.tex:SetTexture(cdTex or suggestionTexture(cdID))
-        if ns.cdExtra then icon.cd:SetBackdropBorderColor(0.3, 1, 0.35, 1) else icon.cd:SetBackdropBorderColor(1, 0.55, 0.1, 1) end
         icon.cd.key:SetText(cdKey or "")
         icon.cd:Show()
     else
@@ -427,7 +455,7 @@ function ns.ShowSuggestion(spellID)
             icon.tex:SetTexture(btnTex or suggestionTexture(spellID))
             icon.tex:Show()
             icon.key:SetText(key or "")
-            local dps = ns.db.labels and ns.DPS(spellID, ns.EnemyCount(ns.aoeRange))
+            local dps = ns.db.labels and not ns.ItemOf(spellID) and ns.DPS(spellID, ns.EnemyCount(ns.aoeRange))
             icon.dmg:SetText(dps and ns.Short(dps) or "")
         end
         icon:Show()

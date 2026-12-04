@@ -273,8 +273,9 @@ local function petCare()
             end
             if okCall then return callID end
         else
+            -- under 70 %, or (its health hidden, as on Forever) still ticking up 4 s after the fight
             local php = ns.Percent("pet")
-            if php and php < 70 then
+            if (php and php < 70) or (php == nil and ns.PetHurtFor() >= 4) then
                 local ok, id = ns.Ready(sname(MEND_PET, "Mend Pet")); if ok then return id end
             end
             if not petHappy() then
@@ -385,7 +386,7 @@ local function rotation()
             local b = ns.Bandage(70); if b then return b end
             if hasPet() then
                 local php = ns.Percent("pet")
-                if php and php < 50 then
+                if (php and php < 50) or (php == nil and ns.PetHurtFor() >= 2) then
                     local ok, id = ns.Ready(sname(MEND_PET, "Mend Pet")); if ok then return id end
                 end
             end

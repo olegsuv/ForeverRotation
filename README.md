@@ -29,8 +29,9 @@ Small helper for **WoW Forever** (Interface 16001):
   or Scatter Shot holds.
 - **Between fights**: call, revive, heal and feed the pet, a bandage and the best food / drink you
   carry when you are low, Aspect of the Cheetah when you run, Track Humanoids in battlegrounds.
-- A second square: long cooldowns (orange frame), and what to press alongside the main spell
-  (green frame): healthstone, potions, Read Leyline, racials.
+- A second square: long cooldowns, and what to press alongside the main spell: healthstone,
+  potions, Read Leyline, Hunter's Mark, racials. On the action bars the next spell gets a green
+  frame, the second square's pick an orange one.
 - No Serpent Sting on mechanicals and elementals, nor on targets the game hides.
 - Read Leyline (Skyborne) before potions when mana or health runs low.
 - In a dungeon, when you are the group's top damage on a boss (numbers from Details!): a small

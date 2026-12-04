@@ -34,6 +34,13 @@ local function build()
         function(v) db.iconScale = v; ns.UpdateIconLock() end, function(v) return ("%.1fx"):format(v) end)
 
     win:AddHeader("Potions and self-heals")
+    -- a few lines of small text (Forever hides the numbers the thresholds below need)
+    local note = win:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    note:SetPoint("TOPLEFT", 16, win.y - 2)
+    note:SetWidth(500)
+    note:SetJustifyH("LEFT")
+    note:SetText("Forever hides your health and mana from addons. The thresholds here and under Between fights work through the game's health pulse: Options > Accessibility > Audio Assist > Pulse Your Health, set its percent (volume may be 0). Without it only the red low-health warning (under 35 %) counts; mana only when a spell says \"not enough mana\".")
+    win.y = win.y - 58
     win:AddCheck("Suggest a potion when low", function() return db.potions end,
         function(v) db.potions = v end)
     win:AddSlider("Mana potion below", 5, 50, 5, function() return db.potionMana end,
