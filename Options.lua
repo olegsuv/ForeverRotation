@@ -43,6 +43,11 @@ local function build()
     win:AddSlider("Self-heal spell below (healers, hybrids)", 10, 70, 5, function() return db.selfHeal end,
         function(v) db.selfHeal = v end, pct)
 
+    if select(2, UnitClass("player")) == "HUNTER" then
+        win:AddHeader("Hunter")
+        win:AddCheck("Hunter's Mark on the second square (the shots keep the first)", function() return db.markExtra end,
+            function(v) db.markExtra = v end)
+    end
     win:AddHeader("Between fights")
     win:AddCheck("Suggest what to do out of combat: call, revive, feed and heal the pet, eat and drink, travel aspect",
         function() return db.helper end, function(v) db.helper = v end)

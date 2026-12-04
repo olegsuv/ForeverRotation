@@ -22,8 +22,11 @@ Small helper for **WoW Forever** (Interface 16001):
   Mana / healing potions and self-heal spells when you're low. Hunter and Warlock have been played
   with the addon; reports for the other classes are very welcome (`/frot trace` logs decisions).
 - **PvP**: against players the priorities change for every class: interrupts, slows, traps and
-  fears, defensive cooldowns when you are low, Viper / Scorpid Sting for hunters, racials. Nothing
-  is suggested that would free a target your trap or Scatter Shot holds.
+  fears, defensive cooldowns when you are low, Viper / Scorpid Sting for hunters, racials, the
+  PvP trinket when you are stunned. A hunter with a melee player in their face gets the peel
+  chain (Scatter Shot and the trap under it, Freezing Trap, Intimidation, Scare Beast on cat and
+  bear druids) and Aspect of the Monkey; nothing is suggested that would free a target your trap
+  or Scatter Shot holds.
 - **Between fights**: call, revive, heal and feed the pet, a bandage and the best food / drink you
   carry when you are low, Aspect of the Cheetah when you run, Track Humanoids in battlegrounds.
 - A second square: long cooldowns (orange frame), and what to press alongside the main spell

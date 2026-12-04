@@ -1,3 +1,13 @@
+## 0.11.2
+
+- Your own health and mana are secret on Forever (everywhere, in and out of combat), so the percent-based rules never fired (no potion, bandage, Deterrence, racial, food). The addon now reads what the game lets through: the red low-health vignette (under a third) and the Audio Assist health pulse (Options > Accessibility > Audio Assist > Pulse Your Health: its threshold is yours to pick) stand for "low", health and mana still ticking up stand for "not full" (Read Leyline, food and drink), the basic spells' "no mana" for the mana potion. `/frot probe` shows what your client answers.
+- Hunter against a melee player in your face, from the Forever and classic PvP guides: Scatter Shot, then the Freezing Trap under the disoriented target; Freezing Trap; Intimidation; Scare Beast (cat and bear druids are beasts: a fear they can't shift out of, where Wing Clip and Concussive Shot fall off at the first shift); Frost Trap with two of them; Wing Clip when all of it is on cooldown; then Raptor Strike / Mongoose Bite / Strider Kick. Aspect of the Monkey (dodge, doubled on Forever) with one in your face, Hawk back at range, each once the range has settled.
+- Hunter: a Freezing Trap dropped with a player next to you counts as sprung for the next 6 s (the game hides the trap's aura in battlegrounds): the arrow says step back, the square holds Hunter's Mark (no damage; a marked druid or rogue can't slip into stealth), a bandage, Mend Pet, nothing that would free the target. The Mark no longer fills the square while a melee chews on you in the dead zone.
+- Hunter: Aspect of the Cheetah is not suggested in a battleground with an enemy on screen (the first hit dazes you for 4 s).
+- Hunter: Hunter's Mark goes on the second square (Settings > Hunter, on by default): the shots keep the first, and the Mark does no damage, so nothing waits for it. No Mark on a target that is about to die, as before.
+- Read Leyline sits on the second square only, no longer on both at once.
+- Against players, on the second square: the PvP trinket (Insignia) when you are stunned, rooted or dazed; Free Action Potion with a melee player next to you.
+
 ## 0.11.1
 
 - Fixed: your own health and mana are hidden from addons on Forever (even out of combat), so nothing that depends on them fired: Read Leyline, food and drink, potions, healthstones, defensive buttons against players. They are now read as percentages the way the game allows (the same call EasyFrames uses).

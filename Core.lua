@@ -8,6 +8,7 @@ ns.DEFAULTS = {
     iconScale = 1,
     locked = true,
     potions = true,
+    markExtra = true,  -- hunter: Hunter's Mark on the second square, the shots keep the first
     potionMana = 15,   -- suggest a mana potion below this % mana (in combat)
     potionHealth = 30, -- suggest a healing potion below this % health (in combat)
     zone = false,      -- range zone (melee / dead zone / shoot / too far) under the square (not for pure melee)
@@ -91,6 +92,103 @@ function ns.Percent(unit, powerType)
     end
     -- secret in combat: the percent call may still answer
     return percentApi(unit, powerType)
+end
+
+---------------------------------------------------------------------------
+-- When the game hides your own numbers (battlegrounds: health and mana are secret even out of
+-- combat, and so is every percent call) coarse signals stand in:
+--  * regen ticks: UNIT_HEALTH / UNIT_POWER_UPDATE keep coming every 2 s while something is
+--    missing and stop when you are full ("hurt", "mana missing"), in combat every hit is one;
+--  * the game's own red low-health vignette (LowHealthFrame, secure code, under 35 %);
+--  * the game's Audio Assist health pulse (Options > Accessibility > Audio Assist > Pulse Your
+--    Health): secure code starts and stops the sound at the threshold the player picked;
+--  * "no mana" from the basic spells (manaShort below).
+---------------------------------------------------------------------------
+local lastHealthTick, lastManaTick, hurtSince, manaSince = 0, 0, nil, nil
+local signals = CreateFrame("Frame")
+pcall(signals.RegisterUnitEvent, signals, "UNIT_HEALTH", "player")
+pcall(signals.RegisterUnitEvent, signals, "UNIT_POWER_UPDATE", "player")
+signals:SetScript("OnEvent", function(_, event, _, power)
+    local now = GetTime()
+    if event == "UNIT_HEALTH" then
+        if now - lastHealthTick > 3.5 then hurtSince = now end
+        lastHealthTick = now
+    elseif power == nil or power == "MANA" then
+        if now - lastManaTick > 3.5 then manaSince = now end
+        lastManaTick = now
+    end
+end)
+
+-- health changed within secs (3.5: a regen tick every 2 s while not full)
+function ns.HurtRecently(secs) return GetTime() - lastHealthTick < (secs or 3.5) end
+function ns.ManaMoved(secs) return GetTime() - lastManaTick < (secs or 3.5) end
+-- how long the health / mana ticks have been going on without a gap (0 when they stopped)
+function ns.HurtFor() return ns.HurtRecently() and hurtSince and GetTime() - hurtSince or 0 end
+function ns.ManaMovedFor() return ns.ManaMoved() and manaSince and GetTime() - manaSince or 0 end
+
+-- the game's red vignette: on under 35 % health. nil when the client has no such frame, the
+-- warning is turned off (doNotFlashLowHealthWarning), a full-screen panel is open (it pulses
+-- then whatever the health) or you are dead
+function ns.Vignette()
+    local f = LowHealthFrame
+    if type(f) ~= "table" or not f.IsShown then return nil end
+    if GetCVarBool and ns.flag(ns.safe(GetCVarBool, "doNotFlashLowHealthWarning")) then return nil end
+    if GetUIPanel and ns.safe(GetUIPanel, "fullscreen") then return nil end
+    if UnitIsDeadOrGhost("player") then return nil end
+    local shown = ns.flag(ns.safe(f.IsShown, f))
+    if shown == nil then return nil end
+    return shown
+end
+local VIGNETTE_PCT = 35
+
+-- the Audio Assist pulse: secure code starts the sound under the picked threshold and stops it
+-- above; the hooks see which (the sound kit id is a plain value)
+local pulseLow, pulseHooked = false, false
+-- (the manager is a Blizzard addon that may load after this one: hooked when first seen)
+local function hookPulse()
+    if pulseHooked then return true end
+    local m = CombatAudioAlertManager
+    if type(m) ~= "table" or not hooksecurefunc or not m.SetHealthPulseSoundKit then return false end
+    pcall(hooksecurefunc, m, "StopHealthPulse", function() pulseLow = false end)
+    pcall(hooksecurefunc, m, "SetHealthPulseSoundKit", function(_, kit) pulseLow = kit ~= nil end)
+    pulseLow = m.healthPulseSoundKitID ~= nil
+    pulseHooked = true
+    return true
+end
+hookPulse()
+-- the pulse threshold in percent, nil when the pulse is off
+local function pulseThreshold()
+    if not hookPulse() then return nil end
+    local m = CombatAudioAlertManager
+    if not m.GetPulsePlayerHealthPercent then return nil end
+    if C_CombatAudioAlert and C_CombatAudioAlert.IsEnabled and ns.flag(ns.safe(C_CombatAudioAlert.IsEnabled)) == false then return nil end
+    local thr = ns.num(ns.safe(m.GetPulsePlayerHealthPercent, m))
+    if not thr or thr <= 0 then return nil end
+    if thr <= 1 then thr = thr * 100 end
+    return thr
+end
+ns.PulseThreshold = pulseThreshold
+function ns.PulseLow() return pulseLow end
+
+-- one coarse signal: low under its threshold -> what it says about pct
+local function coarse(low, thr, pct)
+    if low then return pct >= thr - 10 and true or nil end -- near enough for a 30 % rule on a 35 % signal
+    return pct <= thr and false or nil
+end
+
+-- are you under pct health? By the number when the game gives it; else by the pulse, then the
+-- vignette, each of which only answers around its own threshold. true / false / nil (can't tell)
+function ns.Below(pct)
+    local hp = ns.Percent("player")
+    if hp ~= nil then return hp < pct end
+    local thr = pulseThreshold()
+    if thr then
+        local r = coarse(pulseLow, thr, pct)
+        if r ~= nil then return r end
+    end
+    local v = ns.Vignette()
+    if v == nil then return nil end
+    return coarse(v, VIGNETTE_PCT, pct)
 end
 
 ---------------------------------------------------------------------------
@@ -844,11 +942,15 @@ end
 local function lacking()
     if ns.usesMana == nil then ns.usesMana = ns.num(ns.safe(UnitPowerType, "player")) == 0 end
     local hp = ns.Percent("player")
-    if hp and hp < 90 then return true end
+    if hp then
+        if hp < 90 then return true end
+    elseif ns.HurtRecently() then
+        return true
+    end
     if ns.usesMana then
         local mana = ns.Percent("player", Enum.PowerType.Mana)
         if mana then return mana < 90 end
-        return manaShort()
+        return manaShort() or ns.ManaMoved()
     end
     return false
 end
@@ -859,8 +961,7 @@ function ns.PotionCheck(usesMana, probes)
     ns.usesMana, ns.manaProbes = usesMana, probes
     if not ns.db.potions then return nil end
     local fighting = ns.flag(UnitAffectingCombat("player"))
-    local hp = ns.Percent("player")
-    if fighting and hp and hp < ns.db.potionHealth then
+    if fighting and ns.Below(ns.db.potionHealth) == true then
         ns.Extra(ns.ReadyItem(ns.HEALTHSTONES) or ns.ReadyItem(ns.HEAL_POTIONS))
     end
     if lacking() then
@@ -885,8 +986,9 @@ end
 ns.BANDAGES = { 14530, 14529, 8545, 8544, 6451, 6450, 3531, 3530, 2581, 1251 }
 
 function ns.Bandage(belowPct)
-    local hp = ns.Percent("player")
-    if not hp or hp >= (belowPct or 70) then return nil end
+    local low = ns.Below(belowPct or 70)
+    if low == false then return nil end
+    if low == nil and not ns.HurtRecently(10) then return nil end
     if ns.RecentCasts("First Aid", 60) > 0 then return nil end
     if C_UnitAuras and C_UnitAuras.GetAuraDataBySpellName then
         local a = ns.safe(C_UnitAuras.GetAuraDataBySpellName, "player", "Recently Bandaged", "HARMFUL")
@@ -910,12 +1012,61 @@ function ns.PvP()
     return ns.TargetIsPlayer() == true and ns.HostileTarget()
 end
 
+-- stunned, rooted or dazed right now (the game's loss-of-control list; nil when it can't say)
+local BREAKABLE = { STUN = true, STUN_MECHANIC = true, ROOT = true, DAZE = true, SNARE = true }
+function ns.ControlLost()
+    local L = C_LossOfControl
+    if not (L and L.GetActiveLossOfControlDataCount and L.GetActiveLossOfControlData) then return nil end
+    local n = ns.num(ns.safe(L.GetActiveLossOfControlDataCount))
+    if not n then return nil end
+    for i = 1, n do
+        local data = ns.safe(L.GetActiveLossOfControlData, i)
+        if type(data) == "table" and type(data.locType) == "string" and not isSecret(data.locType) and BREAKABLE[data.locType] then
+            return true
+        end
+    end
+    return false
+end
+
+-- an equipped trinket whose name matches (Insignia of the Alliance / Horde: breaks stuns and
+-- roots), off cooldown -> its use-spellID, itemID
+local TRINKET_SLOTS = { 13, 14 }
+function ns.ReadyTrinket(...)
+    for _, slot in ipairs(TRINKET_SLOTS) do
+        local itemID = ns.num(ns.safe(GetInventoryItemID, "player", slot))
+        local n = itemID and ns.safe(C_Item.GetItemInfo, itemID)
+        if type(n) == "string" and not isSecret(n) then
+            for i = 1, select("#", ...) do
+                if n:find((select(i, ...)), 1, true) then
+                    local start, duration = ns.safe(GetInventoryItemCooldown, "player", slot)
+                    start, duration = ns.num(start), ns.num(duration)
+                    if start and (start == 0 or start + (duration or 0) <= GetTime()) then
+                        local _, spellID = ns.safe(C_Item.GetItemSpell, itemID)
+                        if spellID then
+                            ns.itemSpells[spellID] = itemID
+                            return spellID, itemID
+                        end
+                    end
+                end
+            end
+        end
+    end
+end
+
+-- Free Action Potion: 30 s immune to stuns and slows, drunk before the stun (not a cure)
+ns.ESCAPE_POTIONS = { 5634 }
+
 function ns.PvPExtras()
     if not ns.PvP() or not ns.flag(UnitAffectingCombat("player")) then return end
-    local hp = ns.Percent("player")
     local function try(name) local ok, id = ns.Ready(name); if ok then ns.Extra(id) end end
-    if hp and hp < 40 then try("Rapid Regeneration"); try("Will to Survive") end
-    if hp and hp < 60 and ns.TargetMelee() == true then try("Stoneform") end
+    -- stunned or rooted: the PvP trinket
+    if ns.ControlLost() == true then ns.Extra(ns.ReadyTrinket("Insignia", "Знак")) end
+    -- a melee player next to you: Free Action Potion before the stun lands
+    if ns.TargetMelee() == true and ns.flag(ns.safe(CheckInteractDistance, "target", 3)) == true then
+        ns.Extra(ns.ReadyItem(ns.ESCAPE_POTIONS))
+    end
+    if ns.Below(40) == true then try("Rapid Regeneration"); try("Will to Survive") end
+    if ns.Below(60) == true and ns.TargetMelee() == true then try("Stoneform") end
     try("Blood Fury"); try("Berserking"); try("Elune's Light")
     if ns.EnemyCount() >= 2 and ns.flag(ns.safe(CheckInteractDistance, "target", 3)) then try("War Stomp") end
 end
@@ -1000,16 +1151,21 @@ function ns.MovingFor(secs)
     return GetTime() - movingSince >= (secs or 2)
 end
 
--- low between fights: Read Leyline first (free), then the best food / drink you carry
+-- low between fights: Read Leyline on the second square (free), the best food / drink you carry
 function ns.RestHelp()
     if moving() then return nil end -- you eat standing still
     local hp = ns.Percent("player")
     local mana = ns.usesMana ~= false and ns.Percent("player", Enum.PowerType.Mana) or nil
-    if lacking() then
-        local ok, id = ns.Ready(READ_LEYLINE); if ok then return id end
-    end
+    ns.LeylineExtra() -- on the second square, whenever something is missing
     local lowHp = hp and hp < (ns.db.restHealth or 60)
     local lowMana = mana and mana < (ns.db.restMana or 50)
+    if hp == nil then
+        -- hidden: the vignette, or health still ticking up 15 s after the fight (about a tenth lost)
+        lowHp = ns.Below(ns.db.restHealth or 60) == true or ns.HurtFor() >= 15
+    end
+    if mana == nil and ns.usesMana then
+        lowMana = manaShort() or ns.ManaMovedFor() >= 15
+    end
     if not (lowHp or lowMana) then return nil end
     if lowHp then
         local b = ns.Bandage(ns.db.restHealth or 60); if b then return b end
@@ -1042,8 +1198,7 @@ bagWatch:SetScript("OnEvent", function() foodDirty = true end)
 
 -- you are low: true when health readable and under the heal threshold
 function ns.LowHealth(pct)
-    local hp = ns.Percent("player")
-    return hp ~= nil and hp < (pct or ns.db.selfHeal or 40)
+    return ns.Below(pct or ns.db.selfHeal or 40) == true
 end
 
 -- mana (percent) or nil; manaShort: below pct, or the main spell says "no mana"
@@ -1234,6 +1389,17 @@ function ns.EnemyCount(rangeSpellID)
     return n
 end
 
+-- hostile nameplates on screen, fighting or not (what the game hides counts as hostile)
+function ns.HostilePlates()
+    local n = 0
+    for unit in pairs(plates) do
+        if ns.flag(ns.safe(UnitCanAttack, "player", unit)) ~= false and ns.flag(ns.safe(UnitIsDead, unit)) ~= true then
+            n = n + 1
+        end
+    end
+    return n
+end
+
 function ns.TargetIsTough()
     local cls = ns.TargetClass()
     if cls == "elite" or cls == "rareelite" or cls == "worldboss" then
@@ -1392,6 +1558,7 @@ local function update(_, elapsed)
                     cd and (" +" .. (C_Spell.GetSpellName(cd) or cd)) or "", ok and state or ("err " .. tostring(state))))
             end
         end
+        if cd ~= nil and cd == s then cd = nil; ns.cdExtra = false end -- never the same spell twice
         if s ~= ns.suggestion or cd ~= ns.cdSuggestion or helping ~= ns.helping then
             ns.suggestion, ns.cdSuggestion, ns.helping = s, cd, helping
             ns.ShowSuggestion(s)
@@ -1513,6 +1680,43 @@ function ns.Probe()
         "speed=" .. probeValue(GetUnitSpeed, "player") .. " moving=" .. probeValue(IsPlayerMoving),
         "addon: hp=" .. tostring(ns.Percent("player")) .. " mana=" .. tostring(ns.Percent("player", mana)) .. " moving=" .. tostring(ns.Moving()),
     }
+    local _, instance = IsInInstance()
+    lines[#lines + 1] = ("instance=%s plates=%d"):format(tostring(instance), ns.HostilePlates())
+    lines[#lines + 1] = ("ticks: hurt=%s(%.0fs) mana=%s(%.0fs)"):format(tostring(ns.HurtRecently()), ns.HurtFor(),
+        tostring(ns.ManaMoved()), ns.ManaMovedFor())
+    local f = LowHealthFrame
+    lines[#lines + 1] = "vignette=" .. tostring(ns.Vignette()) .. " frame=" .. tostring(f ~= nil)
+        .. (f and (" shown=" .. probeValue(f.IsShown, f) .. " alpha=" .. probeValue(f.GetAlpha, f)) or "")
+    lines[#lines + 1] = ("pulse: threshold=%s low=%s manager=%s"):format(tostring(ns.PulseThreshold()), tostring(ns.PulseLow()),
+        tostring(type(CombatAudioAlertManager) == "table"))
+    lines[#lines + 1] = "addon: below40=" .. tostring(ns.Below(40)) .. " below70=" .. tostring(ns.Below(70))
+    local bar = PlayerFrame and (PlayerFrame.healthbar or (PlayerFrame.PlayerFrameContent
+        and PlayerFrame.PlayerFrameContent.PlayerFrameContentMain and PlayerFrame.PlayerFrameContent.PlayerFrameContentMain.HealthBarsContainer
+        and PlayerFrame.PlayerFrameContent.PlayerFrameContentMain.HealthBarsContainer.HealthBar))
+    if bar then
+        lines[#lines + 1] = "playerBar value=" .. probeValue(bar.GetValue, bar) .. " max=" .. probeValue(function() local _, m = bar:GetMinMaxValues(); return m end)
+            .. " texW=" .. probeValue(function() return bar:GetStatusBarTexture():GetWidth() end) .. " barW=" .. probeValue(bar.GetWidth, bar)
+    end
+    -- a bar of our own fed the secret percent: does its fill width leak the number?
+    local ok, r = pcall(function()
+        local b = ns.probeBar
+        if not b then
+            b = CreateFrame("StatusBar", nil, UIParent)
+            b:SetSize(100, 10); b:SetPoint("TOP", UIParent, "TOP", 0, 200); b:SetAlpha(0)
+            b:SetStatusBarTexture("Interface\\TargetingFrame\\UI-StatusBar")
+            ns.probeBar = b
+        end
+        b:SetMinMaxValues(0, 100)
+        b:SetValue(UnitHealthPercent("player", true, curve))
+        local tex = b:GetStatusBarTexture()
+        local w = tex:GetWidth()
+        local _, _, _, _, right = tex:GetTexCoord()
+        return ("fill w=%s texcoord=%s value=%s"):format(isSecret(w) and "secret" or tostring(w),
+            isSecret(right) and "secret" or tostring(right), probeValue(b.GetValue, b))
+    end)
+    lines[#lines + 1] = "ownBar: " .. (ok and r or ("error " .. tostring(r)))
+    lines[#lines + 1] = "stamina=" .. probeValue(UnitStat, "player", 3) .. " spirit=" .. probeValue(UnitStat, "player", 5)
+        .. " level=" .. probeValue(UnitLevel, "player")
     for _, l in ipairs(lines) do ns.Print(l) end
     if ns.cdb then ns.cdb.probe = { date("%H:%M:%S"), unpack(lines) } end
 end
