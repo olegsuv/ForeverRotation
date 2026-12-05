@@ -1,3 +1,7 @@
+## 0.11.6
+
+- Hunter: Auto Shot is never suggested any more. It kept landing on the square while already shooting (the game hides its state in dungeons in ways none of the signals caught), and a hunter's ranged attack starts itself with any shot anyway. The square shows the next shot or nothing; the Auto Shot detection and its diagnostics are gone with it.
+
 ## 0.11.5
 
 - Hunter: the Auto Shot square shows your ranged weapon, as the game's own button does, or the crosshair where the game hides the weapon (combat inside an instance); it showed a question mark there.

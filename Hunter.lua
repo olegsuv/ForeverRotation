@@ -537,15 +537,7 @@ local function rotation()
         function() if hawks < 2 and lives and manaOk then return ns.Ready(SUMMON_HAWK, true) end end,
         function() if manaOk or not lives then return ns.Ready(ARCANE_SHOT, true) end end,
         -- Multi-Shot as a filler only on your own pack: it hits the next party's mob too
-        function() if manaOk and enemies >= 2 then return okMulti, multiID end end,
-        -- nothing to cast and Auto Shot not running: start it (its button's weapon icon)
-        function()
-            if zone ~= "shoot" then return end
-            local _, id = ns.Spell(AUTO_SHOT)
-            if not id then return end
-            if ns.AutoShooting(id) then return end
-            return true, id
-        end
+        function() if manaOk and enemies >= 2 then return okMulti, multiID end end
     )
 end
 
@@ -560,7 +552,6 @@ function ns.TraceExtra()
     out[#out + 1] = ("pvp=%s mana=%s melee=%s class=%s held=%s"):format(tostring(ns.TargetIsPlayer()),
         tostring(ns.TargetUsesMana()), tostring(ns.TargetMelee()), tostring(ns.TargetClassFile()), tostring(heldByMe()))
     out[#out + 1] = ns.TargetTypeTrace()
-    out[#out + 1] = "auto: " .. ns.AutoShotState()
     return table.concat(out, " ")
 end
 
@@ -623,7 +614,6 @@ function ns.InitClass()
     ns.zoneUseful = true
     ns.aoeRange = MULTI_SHOT -- enemies counted within shooting range
     ns.traceSpells = { HUNTERS_MARK, SERPENT_STING, ARCANE_SHOT, MULTI_SHOT, AIMED_SHOT, RAPTOR_STRIKE, 1259705 } -- + Read Leyline
-    ns.idleSpell = AUTO_SHOT
     ns.rotation = rotation
     ns.classHelper = helper
 end

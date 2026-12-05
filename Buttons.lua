@@ -36,44 +36,19 @@ local function itemOf(b)
     if kind == "item" then return id end
 end
 
--- an action button holding this spell is lit as active (aspects, auto shot...). The game's
--- own flash on the Auto Shot button (b.flashing, set from START/STOP_AUTOREPEAT_SPELL) is a
--- plain number: readable where IsAutoRepeatAction is secret (combat inside an instance)
+-- an action button holding this spell is lit as active (aspects...)
 function ns.ButtonActive(name)
     for _, b in ipairs(buttons) do
         local slot = slotOf(b)
         if slot then
             local id = spellOf(b)
             if id and C_Spell.GetSpellName(id) == name then
-                if b.flashing == 1 then return true end
                 if ns.flag(ns.safe(IsCurrentAction, slot)) then return true end
                 if IsAutoRepeatAction and ns.flag(ns.safe(IsAutoRepeatAction, slot)) then return true end
             end
         end
     end
     return false
-end
-
--- for /frot probe and the trace: the button holding this spell and what it says
-function ns.ButtonState(name)
-    local secrets = 0
-    for _, b in ipairs(buttons) do
-        local slot = slotOf(b)
-        if slot then
-            local kind, id = GetActionInfo(slot)
-            if ns.isSecret(kind) or ns.isSecret(id) then
-                secrets = secrets + 1
-            else
-                local sid = spellOf(b)
-                if sid and C_Spell.GetSpellName(sid) == name then
-                    local function v(f, ...) local ok, r = pcall(f, ...); if not ok then return "err" end; if ns.isSecret(r) then return "S" end; return tostring(r) end
-                    return ("%s flash=%s cur=%s rep=%s"):format(b:GetName() or "?", tostring(b.flashing),
-                        v(IsCurrentAction, slot), v(IsAutoRepeatAction or function() end, slot))
-                end
-            end
-        end
-    end
-    return ("none (buttons=%d secret=%d)"):format(#buttons, secrets)
 end
 
 -- the game's proc glow on a button with this spell
@@ -182,7 +157,7 @@ local function hotkeyOf(b)
 end
 
 -- also returns the key and the texture of the first such button (the button shows the
--- potion's item icon, Auto Shot's weapon icon...), nil when none holds it
+-- potion's item icon...), nil when none holds it
 -- a spell is matched by name (any rank), an item (suggested as -itemID) by the item itself
 local function holds(b, id, name, itemID)
     if itemID then return itemOf(b) == itemID end
@@ -389,7 +364,7 @@ function ns.InitIcon()
     -- big arrow in place of the spell when you have to step back / closer. A new arrow state
     -- has to hold for 0.3 s before it shows, so it doesn't flicker at the edge of a range.
     local driver = CreateFrame("Frame")
-    local elapsed, pending, since, shownLive, shownIdle = 0, nil, 0, nil, false
+    local elapsed, pending, since, shownLive = 0, nil, 0, nil
     driver:SetScript("OnUpdate", function(_, e)
         elapsed = elapsed + e
         if elapsed < 0.1 then return end
@@ -401,10 +376,8 @@ function ns.InitIcon()
         local move = ns.move
         if not live then move = nil
         elseif want ~= move and now - since >= 0.3 then move = want end
-        -- Auto Shot on the square: drawn again the moment it starts or stops
-        local idle = ns.IdleRunning(ns.suggestion)
-        if move ~= ns.move or live ~= shownLive or idle ~= shownIdle then
-            ns.move, shownLive, shownIdle = move, live, idle
+        if move ~= ns.move or live ~= shownLive then
+            ns.move, shownLive = move, live
             ns.ShowSuggestion(ns.suggestion)
         end
     end)
@@ -419,13 +392,6 @@ local function suggestionTexture(spellID)
     if itemID then
         local tex = ns.safe(C_Item.GetItemIconByID, itemID)
         if tex then return tex end
-    end
-    -- Auto Shot: the ranged weapon, as on the game's own button; the crosshair where the game
-    -- hides the weapon (combat inside an instance: the spell has no icon of its own there)
-    if ns.idleSpell and C_Spell.GetSpellName(spellID) == C_Spell.GetSpellName(ns.idleSpell) then
-        local tex = ns.safe(GetInventoryItemTexture, "player", 18)
-        if tex and not ns.isSecret(tex) then return tex end
-        return "Interface\Icons\Ability_Marksmanship"
     end
     if ns.ItemOf(spellID) then return 134400 end
     return C_Spell.GetSpellTexture(spellID) or 134400
@@ -454,19 +420,9 @@ function ns.UpdateIconLock()
     ns.ShowSuggestion(ns.suggestion)
 end
 
--- the suggestion is Auto Shot and it is already running (the game's start / stop events, its
--- flash on the button): nothing to press, so the square shows nothing
-function ns.IdleRunning(spellID)
-    if not (spellID and ns.idleSpell) or ns.ItemOf(spellID) then return false end
-    local name = C_Spell.GetSpellName(spellID)
-    if not name or name ~= C_Spell.GetSpellName(ns.idleSpell) then return false end
-    return ns.ButtonActive(name) or ns.AutoShooting(ns.idleSpell) or false
-end
-
 function ns.ShowSuggestion(spellID)
     local live = ns.HostileTarget()
     local move = live and ns.move or nil
-    if ns.IdleRunning(spellID) then spellID = nil end
     local show = live or (ns.helping and spellID ~= nil) -- between fights: the helper's pick
     local cdID = (live or ns.helping) and ns.cdSuggestion or nil
     local key, btnTex, cdKey, cdTex = glowButtons((show and not move) and spellID or nil, false, cdID)
