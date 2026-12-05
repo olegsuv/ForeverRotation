@@ -1,3 +1,9 @@
+## 0.11.5
+
+- Hunter: the Auto Shot square shows your ranged weapon, as the game's own button does, or the crosshair where the game hides the weapon (combat inside an instance); it showed a question mark there.
+- Hunter: the square shows nothing at all while Auto Shot runs, whatever the rotation says: the square itself watches the game's start / stop of Auto Shot and its flash on the button, and redraws the moment they change. Before, a suggestion of Auto Shot computed a moment before the game reported it running could stay on the square.
+- `/frot probe` and the trace report how Auto Shot's state is read (the game's start / stop events, the button's flash, what the spell says), for bug reports.
+
 ## 0.11.4
 
 - Hunter: Auto Shot no longer sticks on the square while it is already shooting (in dungeons the game hides whether it runs, so the square showed it instead of Arcane Shot and the rest). The addon now goes by the game's own flash on the Auto Shot button and its start / stop events, and the square shows the next shot or nothing.

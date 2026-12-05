@@ -1,4 +1,4 @@
-local ADDON, ns = ...
+local _, ns = ...
 
 local _, class = UnitClass("player")
 if class ~= "HUNTER" then return end
@@ -560,6 +560,7 @@ function ns.TraceExtra()
     out[#out + 1] = ("pvp=%s mana=%s melee=%s class=%s held=%s"):format(tostring(ns.TargetIsPlayer()),
         tostring(ns.TargetUsesMana()), tostring(ns.TargetMelee()), tostring(ns.TargetClassFile()), tostring(heldByMe()))
     out[#out + 1] = ns.TargetTypeTrace()
+    out[#out + 1] = "auto: " .. ns.AutoShotState()
     return table.concat(out, " ")
 end
 

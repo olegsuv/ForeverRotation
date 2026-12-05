@@ -106,6 +106,7 @@ end
 ---------------------------------------------------------------------------
 local lastHealthTick, lastManaTick, hurtSince, manaSince = 0, 0, nil, nil
 local lastPetTick, petSince = 0, nil
+local healthGap, manaGap = 0, 0 -- seconds between the last two ticks
 local signals = CreateFrame("Frame")
 pcall(signals.RegisterUnitEvent, signals, "UNIT_HEALTH", "player", "pet")
 pcall(signals.RegisterUnitEvent, signals, "UNIT_POWER_UPDATE", "player")
@@ -116,9 +117,11 @@ signals:SetScript("OnEvent", function(_, event, unit, power)
         lastPetTick = now
     elseif event == "UNIT_HEALTH" then
         if now - lastHealthTick > 3.5 then hurtSince = now end
+        healthGap = now - lastHealthTick
         lastHealthTick = now
     elseif power == nil or power == "MANA" then
         if now - lastManaTick > 3.5 then manaSince = now end
+        manaGap = now - lastManaTick
         lastManaTick = now
     end
 end)
@@ -129,6 +132,11 @@ function ns.ManaMoved(secs) return GetTime() - lastManaTick < (secs or 3.5) end
 -- how long the health / mana ticks have been going on without a gap (0 when they stopped)
 function ns.HurtFor() return ns.HurtRecently() and hurtSince and GetTime() - hurtSince or 0 end
 function ns.ManaMovedFor() return ns.ManaMoved() and manaSince and GetTime() - manaSince or 0 end
+-- for the probe and the trace: the ticks, their spacing, and why Read Leyline was asked for
+function ns.TickTrace()
+    return ("hurt=%s(%.0fs/%.1f) mana=%s(%.0fs/%.1f) pet=%.0fs lack=%s"):format(tostring(ns.HurtRecently()), ns.HurtFor(), healthGap,
+        tostring(ns.ManaMoved()), ns.ManaMovedFor(), manaGap, ns.PetHurtFor(), tostring(ns.lackReason))
+end
 -- the pet's health changed within secs (a hit, a heal, a regen tick, its death)
 function ns.PetTicked(secs) return GetTime() - lastPetTick < (secs or 5) end
 -- the pet's health (secret as well) has been ticking for this long
@@ -960,20 +968,21 @@ end
 -- or a spell short of mana. Not a scratch that heals itself in a moment.
 local function lacking()
     if ns.usesMana == nil then ns.usesMana = ns.num(ns.safe(UnitPowerType, "player")) == 0 end
+    ns.lackReason = nil -- which rule asked for Read Leyline (the trace says)
     local hp = ns.Percent("player")
     if hp then
-        if hp < 90 then return true end
+        if hp < 90 then ns.lackReason = "hp" return true end
     else
         local fighting = ns.flag(UnitAffectingCombat("player"))
-        if fighting and ns.HurtRecently(5) then return true end
-        if not fighting and ns.HurtFor() >= 20 then return true end
-        if ns.Below(90) == true then return true end
+        if fighting and ns.HurtRecently(5) then ns.lackReason = "hit" return true end
+        if not fighting and ns.HurtFor() >= 20 then ns.lackReason = "hpTicks" return true end
+        if ns.Below(90) == true then ns.lackReason = "pulse" return true end
     end
     if ns.usesMana then
         local mana = ns.Percent("player", Enum.PowerType.Mana)
-        if mana then return mana < 90 end
-        if manaShort() then return true end
-        return ns.ManaMovedFor() >= 20
+        if mana then ns.lackReason = mana < 90 and "mana" or nil return mana < 90 end
+        if manaShort() then ns.lackReason = "noMana" return true end
+        if ns.ManaMovedFor() >= 20 then ns.lackReason = "manaTicks" return true end
     end
     return false
 end
@@ -1479,6 +1488,21 @@ repeatWatch:SetScript("OnEvent", function(_, event)
     autoRepeat = event == "START_AUTOREPEAT_SPELL"
 end)
 local shotSeen, shotTarget = 0, nil
+local function flagText(f, ...)
+    local ok, r = pcall(f, ...)
+    if not ok then return "err" end
+    if isSecret(r) then return "S" end
+    return tostring(r)
+end
+-- for /frot probe and the trace: every signal Auto Shot's state is read from
+function ns.AutoShotState()
+    local id = ns.idleSpell and ns.ID(ns.idleSpell)
+    if not id then return "no idle spell" end
+    local name = C_Spell.GetSpellName(id)
+    return ("ev=%s/%s cur=%s rep=%s seen=%.0fs btn: %s"):format(tostring(autoRepeatKnown), tostring(autoRepeat),
+        flagText(C_Spell.IsCurrentSpell, id), flagText(C_Spell.IsAutoRepeatSpell or function() end, id),
+        GetTime() - shotSeen, ns.ButtonState and ns.ButtonState(name) or "?")
+end
 function ns.AutoShooting(id)
     if autoRepeat then return true end
     local now = GetTime()
@@ -1590,9 +1614,9 @@ local function update(_, elapsed)
         end
         if ns.db.trace and helping and (s ~= ns.suggestion or cd ~= ns.cdSuggestion) then
             local myHp, myMana = ns.Percent("player"), ns.Percent("player", Enum.PowerType.Mana)
-            ns.Trace(("helper: %s%s | me=%s/%s moving=%s"):format(s and ns.SuggestionName(s) or "-",
+            ns.Trace(("helper: %s%s | me=%s/%s moving=%s %s"):format(s and ns.SuggestionName(s) or "-",
                 cd and (" +" .. (ns.SuggestionName(cd) or cd)) or "",
-                myHp and ("%d"):format(myHp) or "?", myMana and ("%d"):format(myMana) or "?", tostring(ns.Moving())))
+                myHp and ("%d"):format(myHp) or "?", myMana and ("%d"):format(myMana) or "?", tostring(ns.Moving()), ns.TickTrace()))
         end
         if ns.db.trace and ns.TraceState and ns.HostileTarget() then
             local now = GetTime()
@@ -1728,8 +1752,7 @@ function ns.Probe()
     }
     local _, instance = IsInInstance()
     lines[#lines + 1] = ("instance=%s plates=%d"):format(tostring(instance), ns.HostilePlates())
-    lines[#lines + 1] = ("ticks: hurt=%s(%.0fs) mana=%s(%.0fs) pet=%.0fs"):format(tostring(ns.HurtRecently()), ns.HurtFor(),
-        tostring(ns.ManaMoved()), ns.ManaMovedFor(), ns.PetHurtFor())
+    lines[#lines + 1] = "ticks: " .. ns.TickTrace()
     local f = LowHealthFrame
     lines[#lines + 1] = "vignette=" .. tostring(ns.Vignette()) .. " frame=" .. tostring(f ~= nil)
         .. (f and (" shown=" .. probeValue(f.IsShown, f) .. " alpha=" .. probeValue(f.GetAlpha, f)) or "")
@@ -1761,6 +1784,7 @@ function ns.Probe()
             isSecret(right) and "secret" or tostring(right), probeValue(b.GetValue, b))
     end)
     lines[#lines + 1] = "ownBar: " .. (ok and r or ("error " .. tostring(r)))
+    if ns.idleSpell then lines[#lines + 1] = "autoShot: " .. ns.AutoShotState() end
     lines[#lines + 1] = "stamina=" .. probeValue(UnitStat, "player", 3) .. " spirit=" .. probeValue(UnitStat, "player", 5)
         .. " level=" .. probeValue(UnitLevel, "player")
     for _, l in ipairs(lines) do ns.Print(l) end
