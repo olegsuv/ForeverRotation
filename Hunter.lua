@@ -25,8 +25,10 @@ local function stingWorthIt()
     local ctype = ns.TargetType()
     if ctype and NO_STING[ctype] then return false end
     -- the game hides what the mob is (combat inside an instance, target picked in combat):
-    -- no global cooldown on a poison that may not stick
-    if not ctype and ns.TargetHidden() then return false end
+    -- a dungeon's elite is nearly always flesh (the mechanicals are caught by name), so it
+    -- gets the sting; a hidden trash mob outside does not (no global cooldown on a poison
+    -- that may not stick)
+    if not ctype and ns.TargetHidden() and not ns.TargetIsTough() then return false end
     return ns.Lives(30, 8) -- dies before it ticks
 end
 
@@ -207,23 +209,73 @@ end
 -- The pet between fights. A dead pet leaves no unit behind, so its death is remembered: seen
 -- dead, or gone with almost no health left. Revive Pet then, Call Pet otherwise.
 ---------------------------------------------------------------------------
-local petHp
+local petHp, petWas, petName
 local function watchPet()
     if not ns.cdb then return end
-    if ns.flag(ns.safe(UnitExists, "pet")) == true then
+    local exists = ns.flag(ns.safe(UnitExists, "pet")) == true
+    if exists then
         local dead = ns.flag(ns.safe(UnitIsDead, "pet"))
         if dead ~= nil then ns.cdb.petDead = dead end
         petHp = ns.Percent("pet") or petHp
-    elseif petHp and petHp < 20 then
-        ns.cdb.petDead = true
+        local n = ns.safe(UnitName, "pet")
+        if type(n) == "string" and not ns.isSecret(n) then petName = n end
+    elseif petWas then
+        -- gone: dead when its health was nearly out, it was just being hit, or you were
+        -- fighting (nobody dismisses a pet mid-fight). On Forever its health and "dead" are
+        -- secret, so this is what there is
+        if (petHp and petHp < 20) or ns.PetTicked(5) or ns.flag(UnitAffectingCombat("player")) then
+            ns.cdb.petDead = true
+        end
         petHp = nil
+    end
+    petWas = exists
+end
+
+-- the game's own words on the pet: "Your pet is dead" when Call Pet fails, "Fox dies." in the
+-- combat chat, a Revive Pet or Call Pet that went through (the pet is back)
+local petEvents = CreateFrame("Frame")
+pcall(petEvents.RegisterEvent, petEvents, "UI_ERROR_MESSAGE")
+pcall(petEvents.RegisterEvent, petEvents, "CHAT_MSG_COMBAT_FRIENDLY_DEATH") -- not on every client
+pcall(petEvents.RegisterUnitEvent, petEvents, "UNIT_SPELLCAST_SUCCEEDED", "player")
+petEvents:SetScript("OnEvent", function(_, event, a, b, c)
+    if not ns.cdb then return end
+    if event == "UI_ERROR_MESSAGE" then
+        if type(b) ~= "string" or ns.isSecret(b) then return end
+        local m = b:lower()
+        if m:find("pet is dead", 1, true) or m:find("питомец мертв", 1, true) or m:find("питомец мёртв", 1, true) then
+            ns.cdb.petDead = true
+        end
+    elseif event == "CHAT_MSG_COMBAT_FRIENDLY_DEATH" then
+        if type(a) ~= "string" or ns.isSecret(a) or not petName then return end
+        local dies = UNITDIESOTHER and UNITDIESOTHER:format(petName)
+        if dies and a == dies then ns.cdb.petDead = true end
+    else
+        local n = ns.num(c) and C_Spell.GetSpellName(c)
+        if n and (n == sname(REVIVE_PET, "Revive Pet") or n:find("^Call Pet")) then ns.cdb.petDead = false end
+    end
+end)
+
+-- happiness 1..3 (unhappy / content / happy), nil when the game won't say: C_PetInfo on
+-- Forever, the old global elsewhere, else the pet frame's smiley (an atlas secure code set)
+local function petHappiness()
+    local f = C_PetInfo and C_PetInfo.GetPetHappiness or GetPetHappiness
+    if f then
+        local h = ns.num(ns.safe(f))
+        if h then return h end
+    end
+    local tex = PetFrameHappiness and PetFrameHappiness.Texture
+    if tex and tex.GetAtlas then
+        local atlas = ns.safe(tex.GetAtlas, tex)
+        if atlas == "UI-PetMad" then return 1 end
+        if atlas == "UI-PetNeutral" then return 2 end
+        if atlas == "UI-PetHappiness" then return 3 end
     end
 end
 
+-- content counts as hungry: it is 100 % damage, but loyalty only grows from happy
 local function petHappy()
-    if not GetPetHappiness then return true end
-    local happiness = ns.num(ns.safe(GetPetHappiness))
-    return happiness == nil or happiness >= 3
+    local h = petHappiness()
+    return h == nil or h >= 3
 end
 
 -- is this tracking on? true / false / nil (the game doesn't say)
@@ -259,7 +311,7 @@ end
 local function petCare()
     watchPet()
     if (UnitLevel("player") or 1) >= 10 then
-        if ns.flag(ns.safe(UnitExists, "pet")) ~= true or ns.flag(ns.safe(UnitIsDead, "pet")) == true then
+        if ns.flag(ns.safe(UnitExists, "pet")) ~= true or ns.flag(ns.safe(UnitIsDead, "pet")) == true or ns.cdb.petDead then
             local revive = sname(REVIVE_PET, "Revive Pet")
             local call = sname(CALL_PET, "Call Pet")
             if not ns.known[call] then

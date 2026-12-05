@@ -1,3 +1,10 @@
+## 0.11.4
+
+- Hunter: Auto Shot no longer sticks on the square while it is already shooting (in dungeons the game hides whether it runs, so the square showed it instead of Arcane Shot and the rest). The addon now goes by the game's own flash on the Auto Shot button and its start / stop events, and the square shows the next shot or nothing.
+- Hunter: a pet that died in a dungeon gets Revive Pet, not Call Pet. On Forever the pet's health and death are secret, so the addon goes by the pet vanishing mid-fight or right after a hit, the game's "Your pet is dead" and "dies." messages, and a Revive Pet or Call Pet that went through.
+- Hunter: Feed Pet is suggested again when the pet is content or unhappy. Forever moved the happiness call to C_PetInfo, so the old one never answered; the pet frame's smiley is read as a fallback.
+- Hunter: Serpent Sting is back on dungeon elites. In combat inside an instance the game hides what a mob is, and the sting was held back in case it was a mechanical or an elemental; an elite there gets it now (mechanicals are still told by name).
+
 ## 0.11.3
 
 - The squares have no frame (they are not buttons). On the action bars the next spell gets the green frame and the second square's pick (a potion, the Mark, Read Leyline, a long cooldown) an orange one.

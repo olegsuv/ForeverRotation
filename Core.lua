@@ -129,6 +129,8 @@ function ns.ManaMoved(secs) return GetTime() - lastManaTick < (secs or 3.5) end
 -- how long the health / mana ticks have been going on without a gap (0 when they stopped)
 function ns.HurtFor() return ns.HurtRecently() and hurtSince and GetTime() - hurtSince or 0 end
 function ns.ManaMovedFor() return ns.ManaMoved() and manaSince and GetTime() - manaSince or 0 end
+-- the pet's health changed within secs (a hit, a heal, a regen tick, its death)
+function ns.PetTicked(secs) return GetTime() - lastPetTick < (secs or 5) end
 -- the pet's health (secret as well) has been ticking for this long
 function ns.PetHurtFor()
     if GetTime() - lastPetTick >= 3.5 then return 0 end
@@ -1463,11 +1465,22 @@ local function itemReady(itemID)
     return start == 0 or start + duration <= GetTime()
 end
 
--- Is the auto-repeat spell (Auto Shot) running? The game reports it as "current" only part
--- of the time between two shots, so a sighting counts for one full shot after it; a new
--- target starts over.
+-- Is the auto-repeat spell (Auto Shot) running? The game says so with START/STOP_AUTOREPEAT_SPELL
+-- (it keeps shooting at a new target). Without those: it reports the spell as "current" only part
+-- of the time between two shots (and not at all in dungeons, where the answer is secret), so a
+-- sighting counts for one full shot after it; a new target starts over.
+local autoRepeat, autoRepeatKnown = false, false
+local repeatWatch = CreateFrame("Frame")
+pcall(repeatWatch.RegisterEvent, repeatWatch, "START_AUTOREPEAT_SPELL")
+pcall(repeatWatch.RegisterEvent, repeatWatch, "STOP_AUTOREPEAT_SPELL")
+pcall(repeatWatch.RegisterEvent, repeatWatch, "PLAYER_DEAD")
+repeatWatch:SetScript("OnEvent", function(_, event)
+    autoRepeatKnown = true
+    autoRepeat = event == "START_AUTOREPEAT_SPELL"
+end)
 local shotSeen, shotTarget = 0, nil
 function ns.AutoShooting(id)
+    if autoRepeat then return true end
     local now = GetTime()
     local guid = ns.GUID("target") or "hidden"
     if guid ~= shotTarget then shotTarget, shotSeen = guid, 0 end
@@ -1476,6 +1489,7 @@ function ns.AutoShooting(id)
     if not on and C_Spell.IsAutoRepeatSpell and ns.flag(ns.safe(C_Spell.IsAutoRepeatSpell, id)) then on = true end
     if not on and ns.ButtonActive and ns.ButtonActive(C_Spell.GetSpellName(id)) then on = true end
     if on then shotSeen = now; return true end
+    if autoRepeatKnown then return false end
     local speed = ns.num(ns.safe(UnitRangedDamage, "player")) or 0
     return now - shotSeen < math.max(speed, 1) + 0.5
 end

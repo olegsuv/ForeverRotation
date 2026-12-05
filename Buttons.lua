@@ -36,13 +36,16 @@ local function itemOf(b)
     if kind == "item" then return id end
 end
 
--- an action button holding this spell is lit as active (aspects, auto shot...)
+-- an action button holding this spell is lit as active (aspects, auto shot...). The game's
+-- own flash on the Auto Shot button (b.flashing, set from START/STOP_AUTOREPEAT_SPELL) is a
+-- plain number: readable where IsAutoRepeatAction is secret (combat inside an instance)
 function ns.ButtonActive(name)
     for _, b in ipairs(buttons) do
         local slot = slotOf(b)
         if slot then
             local id = spellOf(b)
             if id and C_Spell.GetSpellName(id) == name then
+                if b.flashing == 1 then return true end
                 if ns.flag(ns.safe(IsCurrentAction, slot)) then return true end
                 if IsAutoRepeatAction and ns.flag(ns.safe(IsAutoRepeatAction, slot)) then return true end
             end
@@ -426,7 +429,8 @@ function ns.ShowSuggestion(spellID)
     local show = live or (ns.helping and spellID ~= nil) -- between fights: the helper's pick
     -- Auto Shot already shooting: show it, but don't make it glow (a press would stop it)
     local name = spellID and not ns.ItemOf(spellID) and C_Spell.GetSpellName(spellID)
-    local idle = name and ns.idleSpell and name == C_Spell.GetSpellName(ns.idleSpell) and ns.ButtonActive(name)
+    local idle = name and ns.idleSpell and name == C_Spell.GetSpellName(ns.idleSpell)
+        and (ns.ButtonActive(name) or ns.AutoShooting(ns.idleSpell))
     local cdID = (live or ns.helping) and ns.cdSuggestion or nil
     local key, btnTex, cdKey, cdTex = glowButtons((show and not move) and spellID or nil, idle, cdID)
     if not icon then return end
