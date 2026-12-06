@@ -47,7 +47,7 @@ Small helper for **WoW Forever** (Interface 16001):
 
 ![Range zone icon by the target's nameplate: in range, 20-28 yd](media/screenshot-range-plate.png)
 
-![Range zone under the square and by the nameplate: Shoot, 5-20 yd](media/screenshot-zone.png)
+![The pick's name under the square, the range zone by the nameplate](media/screenshot-zone.png)
 
 ![Too far: a big arrow takes the square's place until you step closer](media/screenshot-arrow.png)
 

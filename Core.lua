@@ -11,7 +11,7 @@ ns.DEFAULTS = {
     markExtra = true,  -- hunter: Hunter's Mark on the second square, the shots keep the first
     potionMana = 15,   -- suggest a mana potion below this % mana (in combat)
     potionHealth = 30, -- suggest a healing potion below this % health (in combat)
-    zone = false,      -- range zone (melee / dead zone / shoot / too far) under the square (not for pure melee)
+    caption = true,    -- the pick's name under the square (where the target is, under the move arrow)
     zonePlate = true,  -- the same zone as an icon next to the target's nameplate (not for pure melee)
     moveArrow = true,  -- big arrow on the square instead of the spell: step back / step closer
     selfHeal = 35,     -- healers / hybrids: suggest a self-heal below this % health
@@ -107,6 +107,7 @@ end
 local lastHealthTick, lastManaTick, hurtSince, manaSince = 0, 0, nil, nil
 local lastPetTick, petSince = 0, nil
 local healthGap, manaGap = 0, 0 -- seconds between the last two ticks
+local manaNoise = 0 -- the last mana update that came too fast for a regen tick (2 s apart)
 local signals = CreateFrame("Frame")
 pcall(signals.RegisterUnitEvent, signals, "UNIT_HEALTH", "player", "pet")
 pcall(signals.RegisterUnitEvent, signals, "UNIT_POWER_UPDATE", "player")
@@ -122,6 +123,7 @@ signals:SetScript("OnEvent", function(_, event, unit, power)
     elseif power == nil or power == "MANA" then
         if now - lastManaTick > 3.5 then manaSince = now end
         manaGap = now - lastManaTick
+        if manaGap < 1 then manaNoise = now end
         lastManaTick = now
     end
 end)
@@ -131,7 +133,12 @@ function ns.HurtRecently(secs) return GetTime() - lastHealthTick < (secs or 3.5)
 function ns.ManaMoved(secs) return GetTime() - lastManaTick < (secs or 3.5) end
 -- how long the health / mana ticks have been going on without a gap (0 when they stopped)
 function ns.HurtFor() return ns.HurtRecently() and hurtSince and GetTime() - hurtSince or 0 end
-function ns.ManaMovedFor() return ns.ManaMoved() and manaSince and GetTime() - manaSince or 0 end
+-- (a stream of updates faster than regen ticks, as inside Forever's dungeons at full mana, says
+-- nothing about missing mana: it counts as stopped)
+function ns.ManaMovedFor()
+    if GetTime() - manaNoise < 3.5 then return 0 end
+    return ns.ManaMoved() and manaSince and GetTime() - manaSince or 0
+end
 -- for the probe and the trace: the ticks, their spacing, and why Read Leyline was asked for
 function ns.TickTrace()
     return ("hurt=%s(%.0fs/%.1f) mana=%s(%.0fs/%.1f) pet=%.0fs lack=%s"):format(tostring(ns.HurtRecently()), ns.HurtFor(), healthGap,
@@ -1495,8 +1502,8 @@ end
 
 -- An item on the square is suggested as -itemID: on Forever many items share one "use"
 -- spell, so the spell can't tell a bandage from a potion (the glow lit the wrong button and the
--- square showed the wrong icon). itemSpells maps that key to the item for the icon and the
--- "Use" caption.
+-- square showed the wrong icon). itemSpells maps that key to the item for the icon and
+-- its name under the square.
 ns.itemSpells = {} -- -itemID -> itemID of the items the rotation suggested
 
 function ns.ItemOf(id)
@@ -1516,7 +1523,7 @@ function ns.ReadyItem(list)
     for _, itemID in ipairs(list) do
         local count = ns.num(ns.safe(C_Item.GetItemCount, itemID))
         if count and count > 0 and itemReady(itemID) then
-            ns.itemSpells[-itemID] = itemID -- the square says "Use" and shows the item's icon
+            ns.itemSpells[-itemID] = itemID -- the square shows the item's icon and name
             return -itemID, itemID
         end
     end
@@ -1620,10 +1627,7 @@ frame:SetScript("OnEvent", function(self, event, arg1, arg2, arg3)
         end
         lastExclusive = ns.cdb.lastAspect
         ns.db.buffExp, ns.db.lastAspect, ns.db.killTimes = nil, nil, nil
-        if not ns.db.migratedZoneText then -- 0.2.6: zone text under the square off, icon by the nameplate instead
-            ns.db.zone = false
-            ns.db.migratedZoneText = true
-        end
+        ns.db.zone, ns.db.migratedZoneText = nil, nil -- 0.11.7: the caption names the pick instead
     elseif event == "PLAYER_LOGIN" then
         ns.cdb.ctype = nil -- 0.9.3: creature types are kept for the account
         seedCreatureTypes()

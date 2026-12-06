@@ -24,8 +24,8 @@ local function build()
     win:AddCheck("Unlock to drag it (when not between frames)", function() return not db.locked end,
         function(v) db.locked = not v; ns.UpdateIconLock() end,
         function() return db.icon and db.iconMode ~= "center" end)
-    win:AddCheck("Range zone under it (melee / too close / shoot)", function() return db.zone end,
-        function(v) db.zone = v end, function() return db.icon end)
+    win:AddCheck("Name of the pick under it (where the target is, under the arrow)", function() return db.caption end,
+        function(v) db.caption = v end, function() return db.icon end)
     win:AddCheck("Range zone icon by the target's nameplate", function() return db.zonePlate end,
         function(v) db.zonePlate = v end)
     win:AddCheck("Big arrow instead of the spell when you have to step back or closer",

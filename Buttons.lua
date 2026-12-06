@@ -66,25 +66,34 @@ end
 -- green frame: the next spell; orange frame: the second square's pick (a potion, the Mark...)
 local GREEN, ORANGE = { 0.2, 1, 0.3 }, { 1, 0.6, 0.1 }
 
+local BORDER_ATLAS = "UI-HUD-ActionBar-IconFrame-Border" -- the game's rounded frame on an equipped item
 local function makeGlow(b)
     local g = CreateFrame("Frame", nil, b)
     g:SetPoint("TOPLEFT", -2, 2)
     g:SetPoint("BOTTOMRIGHT", 2, -2)
     g:SetFrameLevel(b:GetFrameLevel() + 5)
     g.edges = {}
-    local function edge(p1, p2, w, h)
+    if C_Texture and C_Texture.GetAtlasInfo and C_Texture.GetAtlasInfo(BORDER_ATLAS) then
+        -- the shape of the button itself: the game's border art, anchored as the game anchors it
         local t = g:CreateTexture(nil, "OVERLAY")
-        t:SetColorTexture(0.2, 1, 0.3, 1)
-        t:SetPoint(p1)
-        t:SetPoint(p2)
-        if w then t:SetWidth(w) end
-        if h then t:SetHeight(h) end
-        g.edges[#g.edges + 1] = t
+        t:SetAtlas(BORDER_ATLAS, true)
+        t:SetPoint("TOPLEFT", b, "TOPLEFT")
+        g.edges[1] = t
+    else
+        local function edge(p1, p2, w, h)
+            local t = g:CreateTexture(nil, "OVERLAY")
+            t:SetColorTexture(1, 1, 1, 1)
+            t:SetPoint(p1)
+            t:SetPoint(p2)
+            if w then t:SetWidth(w) end
+            if h then t:SetHeight(h) end
+            g.edges[#g.edges + 1] = t
+        end
+        edge("TOPLEFT", "TOPRIGHT", nil, 3)
+        edge("BOTTOMLEFT", "BOTTOMRIGHT", nil, 3)
+        edge("TOPLEFT", "BOTTOMLEFT", 3, nil)
+        edge("TOPRIGHT", "BOTTOMRIGHT", 3, nil)
     end
-    edge("TOPLEFT", "TOPRIGHT", nil, 3)
-    edge("BOTTOMLEFT", "BOTTOMRIGHT", nil, 3)
-    edge("TOPLEFT", "BOTTOMLEFT", 3, nil)
-    edge("TOPRIGHT", "BOTTOMRIGHT", 3, nil)
     local ag = g:CreateAnimationGroup()
     ag:SetLooping("BOUNCE")
     local a = ag:CreateAnimation("Alpha")
@@ -95,7 +104,7 @@ local function makeGlow(b)
     function g:SetColor(c)
         if self.color == c then return end
         self.color = c
-        for _, t in ipairs(self.edges) do t:SetColorTexture(c[1], c[2], c[3], 1) end
+        for _, t in ipairs(self.edges) do t:SetVertexColor(c[1], c[2], c[3], 1) end
     end
     g:Hide()
     return g
@@ -323,9 +332,10 @@ function ns.InitIcon()
     cd:Hide()
     icon.cd = cd
 
-    -- range zone line under the square (only while the square shows something)
+    -- caption under the square (only while it shows something): the pick's name, or where the
+    -- target is under the move arrow
     local zone = CreateFrame("Frame", nil, UIParent)
-    zone:SetSize(120, 16)
+    zone:SetSize(160, 16)
     zone:SetPoint("TOP", icon, "BOTTOM", 0, -3)
     zone.text = zone:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
     zone.text:SetPoint("CENTER")
@@ -341,13 +351,12 @@ function ns.InitIcon()
         if self.elapsed < 0.2 then return end
         self.elapsed = 0
         -- only under a square that shows something: no caption on its own
-        local shown = ns.db.icon and (ns.HostileTarget() or ns.helping) and (ns.move or ns.suggestion)
-        local z = shown and ns.db.zone and ns.zoneUseful and ns.Zone()
-        local d = z and ZONES[z]
+        local shown = ns.db.icon and ns.db.caption and (ns.HostileTarget() or ns.helping) and (ns.move or ns.suggestion)
         local s = ns.suggestion
-        if shown and s and ns.itemSpells[s] and not ns.move then
-            -- a potion on the square: say what to do with it, not where the target is
-            self.text:SetText("Use")
+        local z = shown and ns.move and ns.zoneUseful and ns.Zone()
+        local d = z and ZONES[z]
+        if shown and s and not ns.move then
+            self.text:SetText(ns.SuggestionName(s) or "")
             self.text:SetTextColor(0.3, 1, 0.3)
             self.text:Show()
         elseif d then

@@ -1,3 +1,10 @@
+## 0.11.7
+
+- The pick's name in green under the square, in place of the range word (Shoot / Melee): a spell you have not dragged to a bar yet (Volley, say) is named instead of sitting there as an icon with no key. Under the move arrow the caption still says where the target is (too close / too far). Options: "Name of the pick under it".
+- The green / orange frame on an action button is the game's own rounded border (the one it draws on an equipped item), tinted, so it follows the button's shape.
+- Hunter: Sniper Shot (level 40, a 4 s cast) is suggested only on a fight that lasts (a boss, or an elite with health to go), with mana to spare, and only when it out-damages Arcane Shot per second. It was offered on every elite, and its bow icon with the "Shoot" range label under it read as Auto Shot.
+- Read Leyline is no longer suggested at full mana in dungeons. There the game hides your mana and the addon went by mana ticks; inside Forever's dungeons mana updates arrive every 0.3 s even at full, which looked like regen going on. Updates faster than a regen tick now count as nothing.
+
 ## 0.11.6
 
 - Hunter: Auto Shot is never suggested any more. It kept landing on the square while already shooting (the game hides its state in dungeons in ways none of the signals caught), and a hunter's ranged attack starts itself with any shot anyway. The square shows the next shot or nothing; the Auto Shot detection and its diagnostics are gone with it.

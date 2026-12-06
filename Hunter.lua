@@ -532,7 +532,13 @@ local function rotation()
                 return okAimed, aimedID
             end
         end,
-        function() if tough then return ns.Ready(SNIPER_SHOT, true) end end,
+        -- Sniper Shot: a 4 s cast, so only on a fight that lasts, and only when it out-damages
+        -- Arcane Shot per second of your time
+        function()
+            if ns.BigFight() and manaOk and dps(SNIPER_SHOT, 1) >= dps(ARCANE_SHOT, 1) then
+                return ns.Ready(SNIPER_SHOT, true)
+            end
+        end,
         -- Summon Hawk (keep 2 out on mobs that live) or Arcane Shot (same cooldown)
         function() if hawks < 2 and lives and manaOk then return ns.Ready(SUMMON_HAWK, true) end end,
         function() if manaOk or not lives then return ns.Ready(ARCANE_SHOT, true) end end,
