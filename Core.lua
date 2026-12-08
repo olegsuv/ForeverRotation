@@ -398,8 +398,23 @@ end
 
 ns.LONG_CD = 90 -- seconds: from here on a spell goes to the second square, not the first
 
+-- In combat the first square is for damage: a spell that does none (an aspect, a heal, a stun,
+-- a sting that drains) goes to the second square. [spell name] = true, filled by the class module
+ns.support = {}
+
+-- the id when it belongs on the first square; a support spell in combat goes to the second
+-- and nil comes back, so the walk goes on to the next spell
+function ns.Place(id)
+    if id and ns.support[ns.N(id) or ""] and ns.flag(UnitAffectingCombat("player")) then
+        ns.Extra(id)
+        return nil
+    end
+    return id
+end
+
 -- first entry that says yes. A spell with a long cooldown (Rapid Fire, Bestial Wrath, Death
 -- Wish...) is held for the second square and the walk goes on: the next spell is still due.
+-- So is a support spell in combat (ns.Place).
 function ns.first(...)
     for i = 1, select("#", ...) do
         local f = select(i, ...)
@@ -407,7 +422,7 @@ function ns.first(...)
         if ok then
             if id and ns.BaseCooldown(id) >= ns.LONG_CD then
                 if not ns.cdPick then ns.cdPick = id end
-            else
+            elseif ns.Place(id) then
                 return id
             end
         end
@@ -1707,6 +1722,12 @@ function ns.Probe()
         "mana=" .. probeValue(UnitPower, "player", mana) .. "/" .. probeValue(UnitPowerMax, "player", mana),
         "manaPct=" .. probeValue(UnitPowerPercent, "player", mana, false) .. " curve=" .. probeValue(UnitPowerPercent, "player", mana, false, curve),
         "pet=" .. probeValue(UnitHealth, "pet") .. " petPct=" .. probeValue(UnitHealthPercent, "pet", true, curve),
+        -- a dead pet: which of these say so
+        "petExists=" .. probeValue(UnitExists, "pet") .. " dead=" .. probeValue(UnitIsDead, "pet")
+            .. " deadOrGhost=" .. probeValue(UnitIsDeadOrGhost, "pet") .. " petUI=" .. probeValue(HasPetUI)
+            .. " petBar=" .. probeValue(PetHasActionBar) .. " frame=" .. probeValue(PetFrame and PetFrame.IsShown, PetFrame)
+            .. " revive=" .. probeValue(C_Spell.IsSpellUsable, 982) .. " call=" .. probeValue(C_Spell.IsSpellUsable, 883)
+            .. " remembered=" .. tostring(ns.cdb and ns.cdb.petDead),
         "speed=" .. probeValue(GetUnitSpeed, "player") .. " moving=" .. probeValue(IsPlayerMoving),
         "addon: hp=" .. tostring(ns.Percent("player")) .. " mana=" .. tostring(ns.Percent("player", mana)) .. " moving=" .. tostring(ns.Moving()),
     }

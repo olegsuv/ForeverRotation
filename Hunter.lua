@@ -99,11 +99,12 @@ local function sname(id, en)
     return en
 end
 
--- the first of these that is ready, long cooldown or not (escapes belong on the main square)
+-- the first of these that is ready, long cooldown or not; in combat one that does no damage
+-- (a trap, a fear, a stun) goes to the second square and the walk goes on
 local function now(...)
     for i = 1, select("#", ...) do
         local ok, id = (select(i, ...))()
-        if ok then return id end
+        if ok and ns.Place(id) then return id end
     end
 end
 
@@ -409,16 +410,29 @@ local function rotation()
             end
         end
     end
-    if not (player and close) then
-        local a = aspect(); if a then return a end
+    -- in combat the first square is for damage: an aspect, a heal, a bandage go to the second
+    local function aside(id)
+        if id and fighting then ns.Extra(id); return nil end
+        return id
     end
 
-    -- the pet is about to die: heal it (not with a player on you, you need the global cooldowns)
-    if hasPet() and not (player and onMe == true) then
+    -- the pet is about to die: heal it (not with a player on you, you need the global cooldowns).
+    -- Its health hidden (instance combat): a mob on the pet that has been hitting it for 8 s,
+    -- once per 15 s. Before the aspect: the second square shows one thing
+    if hasPet() and not (player and onMe == true) and ns.Lives(30, 6) then
         local php = ns.Percent("pet")
-        if php and php < 30 and ns.Lives(30, 6) then
-            local ok, id = ns.Ready(sname(MEND_PET, "Mend Pet")); if ok then return id end
+        local mend = sname(MEND_PET, "Mend Pet")
+        local tanking = ns.flag(ns.safe(UnitIsUnit, "targettarget", "pet")) == true
+            or ns.flag(ns.safe(UnitIsUnit, "pettargettarget", "pet")) == true
+        if (php and php < 30)
+            or (php == nil and tanking and ns.PetHurtFor() >= 8 and ns.RecentCasts(mend, 15) == 0) then
+            local ok, id = ns.Ready(mend)
+            local s = ok and aside(id); if s then return s end
         end
+    end
+
+    if not (player and close) then
+        local a = aside(aspect()); if a then return a end
     end
 
     -- ===== enemy players: peel, slow, drain; nothing that frees a target you hold =====
@@ -426,27 +440,28 @@ local function rotation()
         noteTrap()
         local pick = pvp(zone, onMe)
         -- held by your trap / Scatter Shot: nothing that hits it. Hunter's Mark does no damage
-        -- (and a marked druid or rogue can't slip away in stealth), then a bandage, the pet
+        -- (and a marked druid or rogue can't slip away in stealth), then a bandage, the pet.
+        -- None of it is damage: in combat it goes to the second square, the first stays empty
         if pick == "hold" then
             -- disoriented by Scatter Shot: the trap under it holds it on when the disorient ends
             if ns.DebuffUp(sname(SCATTER_SHOT, "Scatter Shot")) and not trapAt then
-                local ok, id = ns.Ready(sname(FREEZING_TRAP, "Freezing Trap")); if ok then return id end
+                local ok, id = ns.Ready(sname(FREEZING_TRAP, "Freezing Trap")); if ok then return aside(id) end
             end
             if not ns.DebuffUp(name(HUNTERS_MARK)) then
-                local ok, id = ns.Ready(HUNTERS_MARK, true); if ok then return id end
+                local ok, id = ns.Ready(HUNTERS_MARK, true); if ok then return aside(id) end
             end
-            local b = ns.Bandage(70); if b then return b end
+            local b = ns.Bandage(70); if b then return aside(b) end
             if hasPet() then
                 local php = ns.Percent("pet")
                 if (php and php < 50) or (php == nil and ns.PetHurtFor() >= 2) then
-                    local ok, id = ns.Ready(sname(MEND_PET, "Mend Pet")); if ok then return id end
+                    local ok, id = ns.Ready(sname(MEND_PET, "Mend Pet")); if ok then return aside(id) end
                 end
             end
             return nil
         end
         if pick then return pick end
         if close then
-            local a = aspect(); if a then return a end
+            local a = aside(aspect()); if a then return a end
         end
     end
 
@@ -617,6 +632,14 @@ function ns.InitClass()
     ns.durations[sname(SCATTER_SHOT, "Scatter Shot")] = 4
     ns.durations[sname(SCORPID_STING, "Scorpid Sting")] = 20
     ns.durations[sname(SCARE_BEAST, "Scare Beast")] = 10
+    -- no damage: in combat on the second square (aspects and Mend Pet go there by aside();
+    -- Hunter's Mark by its own option; Rapid Fire and Bestial Wrath by their long cooldown)
+    for _, s in ipairs({ { INTIMIDATION, "Intimidation" }, { DISENGAGE, "Disengage" },
+            { CONCUSSIVE_SHOT, "Concussive Shot" }, { FREEZING_TRAP, "Freezing Trap" }, { FROST_TRAP, "Frost Trap" },
+            { SCARE_BEAST, "Scare Beast" }, { DETERRENCE, "Deterrence" }, { VIPER_STING, "Viper Sting" },
+            { SCORPID_STING, "Scorpid Sting" }, { MEND_PET, "Mend Pet" } }) do
+        ns.support[sname(s[1], s[2])] = true
+    end
     ns.zoneUseful = true
     ns.aoeRange = MULTI_SHOT -- enemies counted within shooting range
     ns.traceSpells = { HUNTERS_MARK, SERPENT_STING, ARCANE_SHOT, MULTI_SHOT, AIMED_SHOT, RAPTOR_STRIKE, 1259705 } -- + Read Leyline

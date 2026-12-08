@@ -1,3 +1,9 @@
+## 0.11.8
+
+- In combat the first square is only for damage. What does none goes to the second square, and the first shows the next shot meanwhile. For hunters that's aspects, Mend Pet, Intimidation, Disengage, Concussive Shot, Freezing / Frost Trap, Scare Beast, Deterrence, Viper / Scorpid Sting, and a bandage while your trap holds a player. A pet heal no longer takes the place of your shots. Out of combat nothing changes.
+- Hunter: Mend Pet in combat where the game hides the pet's health (dungeons): when a mob has been hitting the pet for 8 s, once per 15 s. It was offered only under 30 % health, which the addon never sees there.
+- `/frot probe` also says what the game tells about the pet (out, dead, its bar and frame, Revive Pet / Call Pet usable), for a dead pet that gets Call Pet instead of Revive Pet.
+
 ## 0.11.7
 
 - The pick's name in green under the square, in place of the range word (Shoot / Melee): a spell you have not dragged to a bar yet (Volley, say) is named instead of sitting there as an icon with no key. Under the move arrow the caption still says where the target is (too close / too far). Options: "Name of the pick under it".
