@@ -851,7 +851,7 @@ function ns.Form()
     local idx = ns.num(ns.safe(GetShapeshiftForm))
     if idx == nil then return nil end
     if idx == 0 then return "" end
-    local _, active, _, spellID = ns.safe(GetShapeshiftFormInfo, idx)
+    local _, _, _, spellID = ns.safe(GetShapeshiftFormInfo, idx)
     if spellID and not isSecret(spellID) then return ns.safe(C_Spell.GetSpellName, spellID) or "" end
     return nil
 end
@@ -1620,7 +1620,7 @@ local function update(_, elapsed)
     end
 end
 
-frame:SetScript("OnEvent", function(self, event, arg1, arg2, arg3)
+frame:SetScript("OnEvent", function(_, event, arg1, arg2, arg3)
     if event == "ADDON_LOADED" then
         if arg1 ~= ADDON then return end
         ForeverRotationDB = ForeverRotationDB or {}

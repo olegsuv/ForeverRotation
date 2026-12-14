@@ -7,7 +7,7 @@ local R, first = ns.R, ns.first
 
 local SMITE, SWP, MIND_BLAST, PWS, RENEW, LESSER_HEAL, HEAL, FLASH_HEAL = 585, 589, 8092, 17, 139, 2050, 2054, 2061
 local INNER_FIRE, FORTITUDE, HOLY_FIRE, MIND_FLAY, VE, SHADOWFORM = 588, 1243, 14914, 15407, 15286, 15473
-local DEVOURING, SCREAM, FADE = 2944, 8122, 586
+local DEVOURING, SCREAM = 2944, 8122
 
 --[[ Priority, from the Forever priest guides (Maxroll, Mobalytics, Wowhead, 11/2026), Shadow leveling:
   Power Word: Shield before the mob reaches you, Shadow Word: Pain, Mind Blast on cooldown,
@@ -39,7 +39,6 @@ local function rotation()
     local fighting = ns.flag(UnitAffectingCombat("player"))
     local lives = ns.Lives(35, 9)
     local onMe = ns.TargetOnMe()
-    local tough = ns.TargetIsTough()
     local enemies = ns.EnemyCount()
     local shadow = ns.Known(MIND_FLAY)
     local dry = ns.ManaShort(10, MIND_BLAST)

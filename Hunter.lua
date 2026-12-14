@@ -379,7 +379,6 @@ local function rotation()
     end
 
     local zone = ns.Zone()
-    local tough = ns.TargetIsTough()
     local lives = ns.Lives(50, 10) -- worth a DoT / mark / hawk
     local melee = meleeSpec()
     local onMe = ns.TargetOnMe()

@@ -168,7 +168,7 @@ end
 -- also returns the key and the texture of the first such button (the button shows the
 -- potion's item icon...), nil when none holds it
 -- a spell is matched by name (any rank), an item (suggested as -itemID) by the item itself
-local function holds(b, id, name, itemID)
+local function holds(b, name, itemID)
     if itemID then return itemOf(b) == itemID end
     if not name then return false end
     local sid = spellOf(b)
@@ -184,8 +184,8 @@ local function glowButtons(spellID, noGlow, cdID)
     for _, b in ipairs(buttons) do
         local match, cdMatch = false, false
         if (name or cdName or item or cdItem) and b:IsVisible() then
-            match = holds(b, spellID, name, item)
-            cdMatch = holds(b, cdID, cdName, cdItem)
+            match = holds(b, name, item)
+            cdMatch = holds(b, cdName, cdItem)
             if match and not tex then
                 key = hotkeyOf(b)
                 local slot = slotOf(b)

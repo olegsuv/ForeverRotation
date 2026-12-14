@@ -5,7 +5,7 @@ local _, ns = ...
 -- no hit/armor/resist, crits counted as x2.
 
 local GCD = ns.GCD
-local pcall, tonumber = pcall, tonumber
+local tonumber = tonumber
 
 local AUTO_SHOT = 75
 
